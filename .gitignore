@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Fuzzer output (regenerable)
+crashes/
+findings/
+corpus/
+
+# AFL++ working dirs
+.cur_input
+.synced/
+
+# Editor / IDE
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
