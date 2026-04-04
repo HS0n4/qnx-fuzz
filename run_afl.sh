@@ -1,5 +1,5 @@
 #!/bin/bash
-# run_afl.sh — Chạy fuzzer cho vdev-shmem.so::vdshmem_vwrite
+# run_afl.sh - Chạy fuzzer cho vdev-shmem.so::vdshmem_vwrite
 #
 # Tốc độ thực tế đo được:
 #   Standalone Python (fuzz_standalone.py): ~5000-6000 exec/s (recommended)
@@ -29,14 +29,14 @@ echo "  Mode    : ${FUZZ_MODE:-full}"
 echo "  Jobs    : ${FUZZ_JOBS:-4}"
 echo ""
 
-# ── Option A (RECOMMENDED): Standalone Python fuzzer ─────────────────────────
+# Option A (RECOMMENDED): Standalone Python fuzzer 
 # ~5000-6000 exec/s, crash files saved to crashes/
 VDEV_SHMEM_SO="${VDEV_SHMEM_SO:-/home/hson/work/QNX/rev_files/vdev-shmem.so.sym}" \
 python3 "$ROOT/fuzz_standalone.py" \
     --mode "${FUZZ_MODE:-full}" \
     --jobs "${FUZZ_JOBS:-4}"
 
-# ── Option B: AFL++ dumb mode (-n) ────────────────────────────────────────────
+# Option B: AFL++ dumb mode (-n) 
 # Dùng khi cần AFL++ TUI hoặc crash deduplication.
 # ~7 exec/s vì phải spawn Python process mỗi lần.
 # Uncomment để dùng:

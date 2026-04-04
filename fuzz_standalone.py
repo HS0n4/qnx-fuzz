@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-fuzz_standalone.py — Simple coverage-naive fuzzer for vdev-shmem.so vdshmem_vwrite.
+fuzz_standalone.py - Simple coverage-naive fuzzer for vdev-shmem.so vdshmem_vwrite.
 Runs without AFL++: mutates corpus seeds, calls the harness, saves crashes.
 
 Usage:
@@ -19,7 +19,7 @@ import traceback
 import multiprocessing
 from pathlib import Path
 
-# ── Import harness ────────────────────────────────────────────────────────────
+# Import harness 
 sys.path.insert(0, str(Path(__file__).parent))
 from harness_vwrite import ShmemHarness
 
@@ -27,7 +27,7 @@ CORPUS_DIR  = Path(__file__).parent / "corpus"
 CRASHES_DIR = Path(__file__).parent / "crashes"
 CRASHES_DIR.mkdir(exist_ok=True)
 
-# ── Mutators ─────────────────────────────────────────────────────────────────
+# Mutators 
 
 def mutate(data: bytes, rng: random.Random) -> bytes:
     data = bytearray(data)
@@ -63,7 +63,7 @@ def mutate(data: bytes, rng: random.Random) -> bytes:
             if len(data) > 1:
                 pos = rng.randrange(len(data))
                 del data[pos]
-        elif op == 7: # splice two seeds — handled outside
+        elif op == 7: # splice two seeds - handled outside
             pass
     return bytes(data)
 
@@ -76,7 +76,7 @@ def splice(a: bytes, b: bytes, rng: random.Random) -> bytes:
     return a[:pivot_a] + b[pivot_b:]
 
 
-# ── Fuzzer loop ───────────────────────────────────────────────────────────────
+# Fuzzer loop 
 
 def worker(worker_id: int, mode: str, seed: int):
     rng = random.Random(seed)
@@ -97,7 +97,7 @@ def worker(worker_id: int, mode: str, seed: int):
         h = hashlib.md5(data).hexdigest()[:8]
         p = CRASHES_DIR / f"crash_{worker_id}_{h}.bin"
         p.write_bytes(data)
-        print(f"[!] W{worker_id} CRASH #{crashes}: {exc} → {p}", flush=True)
+        print(f"[!] W{worker_id} CRASH #{crashes}: {exc} -> {p}", flush=True)
         crashes += 1
 
     while True:
@@ -132,7 +132,7 @@ def main():
 
     print(f"[*] Standalone fuzzer: mode={args.mode} jobs={args.jobs}")
     print(f"[*] Corpus: {CORPUS_DIR} ({len(list(CORPUS_DIR.iterdir()))} seeds)")
-    print(f"[*] Crashes → {CRASHES_DIR}")
+    print(f"[*] Crashes -> {CRASHES_DIR}")
     print()
 
     if args.jobs == 1:

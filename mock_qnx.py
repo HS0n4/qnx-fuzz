@@ -1,7 +1,7 @@
 """
-mock_qnx.py — Hook tất cả QNX-specific imports của vdev-shmem.so.
+mock_qnx.py - Hook tất cả QNX-specific imports của vdev-shmem.so.
 
-Mỗi hook nhận (ql: Qiling) và:
+Mỗi hook nhận (ql: Unicorn) và:
   - Đọc arguments theo x86_64 SysV ABI (rdi, rsi, rdx, rcx, r8, r9)
   - Ghi return value vào rax
   - Optionally log để debug
@@ -26,7 +26,7 @@ import logging
 
 log = logging.getLogger("mock_qnx")
 
-# ── Fake heap allocator ───────────────────────────────────────────────────────
+# Fake heap allocator 
 _fake_heap_base = 0x70000000
 _fake_heap_ptr  = _fake_heap_base
 _fake_heap_size = 64 * 1024 * 1024   # 64 MB fake heap
@@ -51,7 +51,7 @@ def heap_alloc(ql, size: int, zero: bool = True) -> int:
     return ptr
 
 
-# ── Fuzz data buffer (set by harness before each call) ────────────────────────
+# Fuzz data buffer (set by harness before each call) 
 _fuzz_data = b""
 _fuzz_pos   = 0
 
@@ -69,9 +69,9 @@ def _read_fuzz(n: int) -> bytes:
     return chunk.ljust(n, b'\x00')
 
 
-# ── Saved state for cross-hook coordination ───────────────────────────────────
-_fake_hyp_shm_pool  = {}   # hsp → (shm_buf_addr, size)
-_fake_client_pool   = {}   # hsp → client_addr
+# Saved state for cross-hook coordination 
+_fake_hyp_shm_pool  = {}   # hsp -> (shm_buf_addr, size)
+_fake_client_pool   = {}   # hsp -> client_addr
 _fake_shm_fd        = 3
 _fake_shm_buf_addr  = 0    # set during heap_init
 
@@ -83,12 +83,12 @@ def _setup_fake_shm_buf(ql, size=4*1024*1024):
     return _fake_shm_buf_addr
 
 
-# ── Hook registration ─────────────────────────────────────────────────────────
+# Hook registration 
 
 def register_all(ql):
     """Register all QNX mock hooks on ql. Call after ql.os.set_api() is ready."""
 
-    # ── pthread ──────────────────────────────────────────────────────────────
+    # pthread 
     for name in ("pthread_mutex_lock", "pthread_mutex_unlock",
                  "pthread_mutex_init", "pthread_mutex_destroy",
                  "pthread_mutex_trylock"):
@@ -97,7 +97,7 @@ def register_all(ql):
             ql.arch.regs.rax = 0
         ql.os.set_api(name, _mutex)
 
-    # ── POSIX shm ─────────────────────────────────────────────────────────────
+    # POSIX shm 
     def _shm_open(ql):
         # rdi = name ptr, rsi = flags, rdx = mode
         name_ptr = ql.arch.regs.rdi
@@ -115,16 +115,16 @@ def register_all(ql):
     ql.os.set_api("ftruncate", _ftruncate)
 
     def _shm_ctl(ql):
-        # QNX shm_ctl — just return 0
+        # QNX shm_ctl - just return 0
         ql.arch.regs.rax = 0
     ql.os.set_api("shm_ctl", _shm_ctl)
 
-    # ── mmap / munmap / mlock ─────────────────────────────────────────────────
+    # mmap / munmap / mlock 
     def _mmap(ql):
         # rdi=addr, rsi=size, rdx=prot, rcx=flags, r8=fd, r9=offset
         size = ql.arch.regs.rsi
         ptr  = heap_alloc(ql, max(size, 0x1000))
-        log.debug("mock mmap(size=0x%x) → 0x%x", size, ptr)
+        log.debug("mock mmap(size=0x%x) -> 0x%x", size, ptr)
         ql.arch.regs.rax = ptr
     ql.os.set_api("mmap", _mmap)
 
@@ -148,10 +148,10 @@ def register_all(ql):
         ql.arch.regs.rax = 0
     ql.os.set_api("mem_offset", _mem_offset)
 
-    # ── QNX IPC ───────────────────────────────────────────────────────────────
+    # QNX IPC 
     def _connect_attach(ql):
         # int ConnectAttach_r(uint32_t nd, pid_t pid, int chid, uint index, int flags)
-        log.debug("mock ConnectAttach_r → fake coid=10")
+        log.debug("mock ConnectAttach_r -> fake coid=10")
         ql.arch.regs.rax = 10   # fake coid
     ql.os.set_api("ConnectAttach_r", _connect_attach)
 
@@ -174,14 +174,14 @@ def register_all(ql):
         ql.arch.regs.rax = 0
     ql.os.set_api("MsgSendPulsePtr_r", _msg_send_pulse)
 
-    # ── qvm helpers ──────────────────────────────────────────────────────────
+    # qvm helpers 
     def _qvm_channel(ql):
         ql.arch.regs.rax = 7   # fake channel id
     ql.os.set_api("qvm_channel", _qvm_channel)
 
     def _qvm_callback_pulse(ql):
         # qvm_callback_pulse(fn, arg, prio, sigevent*, flags)
-        # fills in sigevent* with pulse info — write fake sigevent
+        # fills in sigevent* with pulse info - write fake sigevent
         sigev_ptr = ql.arch.regs.rcx   # sigevent* (4th arg)
         if sigev_ptr:
             # sigevent layout (simplified):
@@ -211,7 +211,7 @@ def register_all(ql):
     ql.os.set_api("qvm_overlap", _qvm_overlap)
 
     def _qvm_outff(ql):
-        # qvm_outff(flags, fmt, ...) — fatal error in hypervisor, exits
+        # qvm_outff(flags, fmt, ...) - fatal error in hypervisor, exits
         # We convert this to a crash signal so AFL++ catches it
         fmt_ptr = ql.arch.regs.rsi
         try:
@@ -219,7 +219,7 @@ def register_all(ql):
             log.warning("qvm_outff: %s", fmt)
         except Exception:
             pass
-        # Simulate crash — write to unmapped addr
+        # Simulate crash - write to unmapped addr
         ql.mem.write(0x0, b'\xcc')
     ql.os.set_api("qvm_outff", _qvm_outff)
 
@@ -230,7 +230,7 @@ def register_all(ql):
         ql.arch.regs.rax = 0
     ql.os.set_api("qvm_parse_num", _qvm_parse_num)
 
-    # ── GASP (guest address space protection) ────────────────────────────────
+    # GASP (guest address space protection) 
     def _gasp_lock(ql):
         ql.arch.regs.rax = 0
     ql.os.set_api("gasp_lock", _gasp_lock)
@@ -244,7 +244,7 @@ def register_all(ql):
         # Return a fake GPA for the shmem region
         size = ql.arch.regs.rdx
         fake_gpa = heap_alloc(ql, size if size > 0 else 0x10000)
-        log.debug("mock gasp_find_free(size=0x%x) → 0x%x", size, fake_gpa)
+        log.debug("mock gasp_find_free(size=0x%x) -> 0x%x", size, fake_gpa)
         ql.arch.regs.rax = fake_gpa
     ql.os.set_api("gasp_find_free", _gasp_find_free)
 
@@ -253,7 +253,7 @@ def register_all(ql):
         ql.arch.regs.rax = 1   # 1 = success (non-zero means OK per do_create check)
     ql.os.set_api("gasp_region_set_soft", _gasp_region_set_soft)
 
-    # ── guest_cpu_read ────────────────────────────────────────────────────────
+    # guest_cpu_read 
     def _guest_cpu_read(ql):
         # int guest_cpu_read(guest_cpu*, int, qvm_state_block* oopnd, int, void* dst, uint size)
         # rdi=gcp, rsi=0, rdx=oopnd, rcx=1, r8=dst, r9=size
@@ -266,12 +266,12 @@ def register_all(ql):
         ql.arch.regs.rax = 0   # 0 = success
     ql.os.set_api("guest_cpu_read", _guest_cpu_read)
 
-    # ── hyp_shm_* internal functions ─────────────────────────────────────────
+    # hyp_shm_* internal functions 
     # These are INTERNAL to vdev-shmem.so (not imported), so they'll be
     # called at their actual addresses inside the emulated .so.
     # We only need to mock truly-external symbols.
 
-    # ── vdev helpers ─────────────────────────────────────────────────────────
+    # vdev helpers 
     def _vdev_register_for_system_pulse(ql):
         ql.arch.regs.rax = 0
     ql.os.set_api("vdev_register_for_system_pulse", _vdev_register_for_system_pulse)
@@ -280,7 +280,7 @@ def register_all(ql):
         ql.arch.regs.rax = 0
     ql.os.set_api("guest_intr_signal", _guest_intr_signal)
 
-    # ── vpci helpers ─────────────────────────────────────────────────────────
+    # vpci helpers 
     for name in ("vpci_init_rw", "vpci_cfg_write", "vpci_region_update",
                  "vpci_ctrl_pci_bars"):
         def _vpci(ql, name=name):
@@ -288,7 +288,7 @@ def register_all(ql):
             ql.arch.regs.rax = 0
         ql.os.set_api(name, _vpci)
 
-    # ── gfdt helpers ─────────────────────────────────────────────────────────
+    # gfdt helpers 
     for name in ("gfdt_add_vdev", "gfdt_update_prop_string",
                  "gfdt_update_reg", "gfdt_update_interrupts"):
         def _gfdt(ql, name=name):
@@ -296,7 +296,7 @@ def register_all(ql):
             ql.arch.regs.rax = 1
         ql.os.set_api(name, _gfdt)
 
-    # ── strerror / __get_errno_ptr / __stack_chk_fail ────────────────────────
+    # strerror / __get_errno_ptr / __stack_chk_fail 
     _errno_buf_addr = None
 
     def _get_errno_ptr(ql):
@@ -319,7 +319,7 @@ def register_all(ql):
     ql.os.set_api("strerror", _strerror)
 
     def _stack_chk_fail(ql):
-        # Stack smash detected → treat as crash
+        # Stack smash detected -> treat as crash
         raise Exception("__stack_chk_fail: stack smashing detected")
     ql.os.set_api("__stack_chk_fail", _stack_chk_fail)
 

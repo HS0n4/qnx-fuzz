@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """
-gen_corpus.py — Tạo seed corpus cho AFL++ fuzzing vdshmem_vwrite.
+gen_corpus.py - Tạo seed corpus cho AFL++ fuzzing vdshmem_vwrite.
 
 Mỗi input file có format:
-  byte[0]    — mode selector: bit0=1 → factory path, bit0=0 → data path
-               bits[2:1]  → conn slot (0-3) cho data path
-  byte[1:]   — sub-input:
+  byte[0]    - mode selector: bit0=1 -> factory path, bit0=0 -> data path
+               bits[2:1]  -> conn slot (0-3) cho data path
+  byte[1:]   - sub-input:
                [0:2] uint16 offset trong factory/control page
-               [2:4] uint16 access size hint (bit[7:6] → index vào [1,2,4,8])
+               [2:4] uint16 access size hint (bit[7:6] -> index vào [1,2,4,8])
                [4:]  payload bytes
 
 Seeds cover:
-  - Factory page: ghi vào size field (offset 0x18) → trigger do_create
-  - Factory page: ghi vào name field (offset 0x0c) → setup name before create
+  - Factory page: ghi vào size field (offset 0x18) -> trigger do_create
+  - Factory page: ghi vào name field (offset 0x0c) -> setup name before create
   - Factory page: ghi vào status field (read-only attempt)
-  - Factory page: ghi vào signature field → corrupt
-  - Control page: ghi vào notify field (offset 0x08) → trigger pulse
-  - Control page: ghi vào detach field (offset 0x0c) → trigger detach
-  - Control page: ghi vào mutex area (offset 0x00) → Bug #3
+  - Factory page: ghi vào signature field -> corrupt
+  - Control page: ghi vào notify field (offset 0x08) -> trigger pulse
+  - Control page: ghi vào detach field (offset 0x0c) -> trigger detach
+  - Control page: ghi vào mutex area (offset 0x00) -> Bug #3
   - Boundary values: size=0, size=0xffffffff, size=1
   - Invalid name: tên quá dài, tên chứa ký tự đặc biệt
 """
@@ -53,7 +53,7 @@ def make_data(offset: int, size: int, payload: bytes,
     return bytes([mode]) + sub
 
 
-# ── Factory page seeds ────────────────────────────────────────────────────────
+# Factory page seeds 
 print("[*] Factory page seeds:")
 
 # Trigger do_create: write size=1 (1 page request)
@@ -74,7 +74,7 @@ write_seed("factory_name_then_create",
     make_factory(0x0c, 4, b"hc_s") +
     make_factory(0x18, 4, struct.pack("<I", 1)))
 
-# Write long name (exactly 32 bytes, no null terminator → GSS_ILLEGAL_NAME)
+# Write long name (exactly 32 bytes, no null terminator -> GSS_ILLEGAL_NAME)
 write_seed("factory_name_no_null",
     make_factory(0x0c, 4, b"AAAA") +
     make_factory(0x10, 4, b"AAAA") +
@@ -85,7 +85,7 @@ write_seed("factory_name_no_null",
 write_seed("factory_name_traversal",
     make_factory(0x0c, 4, b"/../"))
 
-# Corrupt signature field (→ verify signature check)
+# Corrupt signature field (-> verify signature check)
 write_seed("factory_corrupt_signature",
     make_factory(0x00, 8, b'\xde\xad\xbe\xef\xde\xad\xbe\xef'))
 
@@ -97,23 +97,23 @@ write_seed("factory_write_shmem_pa",
 write_seed("factory_write_status",
     make_factory(0x14, 4, struct.pack("<I", 0xdeadbeef)))
 
-# Trigger re-attach (write size=1 twice → double-attach TOCTOU setup)
+# Trigger re-attach (write size=1 twice -> double-attach TOCTOU setup)
 write_seed("factory_double_create",
     make_factory(0x18, 4, struct.pack("<I", 1)) +
     make_factory(0x18, 4, struct.pack("<I", 1)))
 
-# Maximum valid size (0xfffffe00 pages → should trigger size check)
+# Maximum valid size (0xfffffe00 pages -> should trigger size check)
 write_seed("factory_create_max_pages",
     make_factory(0x18, 4, struct.pack("<I", 0x000fffff)))
 
-# ── Control page seeds ────────────────────────────────────────────────────────
+# Control page seeds 
 print("[*] Control page (data path) seeds:")
 
-# Notify client 0 (bitmask = 0x1) → trigger pulse_one
+# Notify client 0 (bitmask = 0x1) -> trigger pulse_one
 write_seed("data_notify_client0",
     make_data(0x08, 4, struct.pack("<I", 0x00000001)))
 
-# Notify all clients (0xffff) → trigger pulse_one for all
+# Notify all clients (0xffff) -> trigger pulse_one for all
 write_seed("data_notify_all",
     make_data(0x08, 4, struct.pack("<I", 0x0000ffff)))
 
@@ -121,7 +121,7 @@ write_seed("data_notify_all",
 write_seed("data_notify_zero",
     make_data(0x08, 4, struct.pack("<I", 0x00000000)))
 
-# Detach → trigger hyp_shm_detach + gasp_region_set_soft removal
+# Detach -> trigger hyp_shm_detach + gasp_region_set_soft removal
 write_seed("data_detach",
     make_data(0x0c, 4, struct.pack("<I", 1)))
 
@@ -129,8 +129,8 @@ write_seed("data_detach",
 write_seed("data_detach_zero",
     make_data(0x0c, 4, struct.pack("<I", 0)))
 
-# ── Bug #3: Mutex corruption seeds ──────────────────────────────────────────
-print("[*] Bug #3 — mutex corruption seeds:")
+# Bug #3: Mutex corruption seeds 
+print("[*] Bug #3 - mutex corruption seeds:")
 
 # Corrupt pthread_mutex_t at offset 0x00 of control page
 write_seed("bug3_mutex_all_ff",
@@ -142,16 +142,16 @@ write_seed("bug3_mutex_zero",
 write_seed("bug3_mutex_owner_field",
     make_data(0x04, 4, b'\xde\xad\xbe\xef'))
 
-# ── Bug #1: ASLR leak probe ──────────────────────────────────────────────────
-print("[*] Bug #1 — ASLR leak probe (factory attach then read pulse_ptr):")
+# Bug #1: ASLR leak probe 
+print("[*] Bug #1 - ASLR leak probe (factory attach then read pulse_ptr):")
 
-# This seed causes attach (size=1) — after which pulse_ptr is written.
+# This seed causes attach (size=1) - after which pulse_ptr is written.
 # The harness should be extended to READ back offset 0x40 and check non-zero.
 write_seed("bug1_attach_for_leak",
     make_factory(0x18, 4, struct.pack("<I", 1)))
 
-# ── Bug #2: IPC hijack setup ─────────────────────────────────────────────────
-print("[*] Bug #2 — IPC hijack setup:")
+# Bug #2: IPC hijack setup 
+print("[*] Bug #2 - IPC hijack setup:")
 
 # Overwrite pid (at shmem_hdr+0x30) then trigger notify
 # (This targets the HOST-side shmem_hdr, not the guest_shm_control.
@@ -160,10 +160,10 @@ write_seed("bug2_ipc_hijack_then_notify",
     make_data(0x00, 4, struct.pack("<I", 1)) +   # write at offset 0 (status)
     make_data(0x08, 4, struct.pack("<I", 0x1)))   # then notify=1
 
-# ── Multi-step sequences ──────────────────────────────────────────────────────
+# Multi-step sequences 
 print("[*] Multi-step sequences:")
 
-# Full flow: name → size → notify → detach
+# Full flow: name -> size -> notify -> detach
 write_seed("seq_full_flow",
     make_factory(0x0c, 4, b"hc_s") +
     make_factory(0x18, 4, struct.pack("<I", 1)) +
@@ -175,7 +175,7 @@ write_seed("seq_detach_then_create",
     make_data(0x0c, 4, struct.pack("<I", 1)) +
     make_factory(0x18, 4, struct.pack("<I", 1)))
 
-# ── Random/edge case ─────────────────────────────────────────────────────────
+# Random/edge case 
 print("[*] Edge cases:")
 
 import random
@@ -194,7 +194,7 @@ for i in range(10):
     data = make_data(off, size, val.to_bytes(size, "little"))
     write_seed(f"random_data_{i:02d}", data)
 
-# ── vdshmem_control path seeds ───────────────────────────────────────────────
+# vdshmem_control path seeds 
 print("[*] vdshmem_control seeds:")
 
 
@@ -207,7 +207,7 @@ def make_control(ctrl: int, arg: bytes = b"") -> bytes:
 write_seed("ctrl_init",
     make_control(0))
 
-# ctrl=3: detach-all path → iterates conns[], calls hyp_shm_detach
+# ctrl=3: detach-all path -> iterates conns[], calls hyp_shm_detach
 # Key path for Bug #4 (TOCTOU): ctrl=3 racing with factory size write
 write_seed("ctrl_detach_all",
     make_control(3))
@@ -216,14 +216,14 @@ write_seed("ctrl_detach_all",
 write_seed("ctrl_pci_bars",
     make_control(8, b"bar0=0x1000"))
 
-# ctrl=0x10: parse "name,size" → do_create (triggers Bug #4 race path)
+# ctrl=0x10: parse "name,size" -> do_create (triggers Bug #4 race path)
 write_seed("ctrl_create_normal",
     make_control(0x10, b"hc_shmem,4096"))
 
 write_seed("ctrl_create_large_size",
     make_control(0x10, b"hc_shmem,99999999999"))
 
-# ctrl=0x10: no comma → qvm_outff (fatal, treated as crash by harness)
+# ctrl=0x10: no comma -> qvm_outff (fatal, treated as crash by harness)
 write_seed("ctrl_create_no_comma",
     make_control(0x10, b"noseparatorhere"))
 
@@ -235,7 +235,7 @@ write_seed("ctrl_create_empty_name",
 write_seed("ctrl_create_max_name",
     make_control(0x10, b"A" * 31 + b",1"))
 
-# ctrl=0x10: name 32 bytes → qvm_outff("name exceeds maximum length")
+# ctrl=0x10: name 32 bytes -> qvm_outff("name exceeds maximum length")
 write_seed("ctrl_create_overlong_name",
     make_control(0x10, b"A" * 32 + b",1"))
 
@@ -250,25 +250,25 @@ write_seed("ctrl_restrict_deny",
 write_seed("ctrl_subst_normal",
     make_control(0x13, b"match,prefix"))
 
-# ctrl=0x13: no comma → qvm_outff
+# ctrl=0x13: no comma -> qvm_outff
 write_seed("ctrl_subst_no_comma",
     make_control(0x13, b"nomatch"))
 
-# ctrl=0x13: overlong → qvm_outff
+# ctrl=0x13: overlong -> qvm_outff
 write_seed("ctrl_subst_overlong",
     make_control(0x13, b"A" * 32 + b",prefix"))
 
-# ctrl=0x13: empty prefix → qvm_outff
+# ctrl=0x13: empty prefix -> qvm_outff
 write_seed("ctrl_subst_empty_prefix",
     make_control(0x13, b"match,"))
 
-# Sequence: init → create → detach-all
+# Sequence: init -> create -> detach-all
 write_seed("ctrl_seq_init_create_detach",
     make_control(0) +
     make_control(0x10, b"hc_shmem,4096") +
     make_control(3))
 
-# ── vdshmem_pulse path seeds ─────────────────────────────────────────────────
+# vdshmem_pulse path seeds 
 print("[*] vdshmem_pulse seeds:")
 
 
@@ -277,7 +277,7 @@ def make_pulse(code: int) -> bytes:
     return bytes([0x40, code & 0xff])
 
 
-# code = -0x23 (0xdd) — the only value that triggers handler body
+# code = -0x23 (0xdd) - the only value that triggers handler body
 write_seed("pulse_trigger",       make_pulse(-0x23))
 write_seed("pulse_zero_code",     make_pulse(0))
 write_seed("pulse_max_code",      make_pulse(0x7f))

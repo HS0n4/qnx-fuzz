@@ -1,14 +1,14 @@
 #!/bin/bash
-# setup.sh — Cài đặt dependencies cho Qiling-based fuzzing harness
+# setup.sh - Cài đặt dependencies cho Unicorn-based fuzzing harness
 set -euo pipefail
 
-echo "=== vdev-shmem.so Qiling Fuzz Setup ==="
+echo "=== vdev-shmem.so Unicorn Fuzz Setup ==="
 
-# ── Python dependencies ───────────────────────────────────────────────────────
+# Python dependencies 
 echo "[1] Installing Python packages..."
-pip install qiling unicorn capstone keystone-engine
+pip install Unicorn unicorn capstone keystone-engine
 
-# ── AFL++ ─────────────────────────────────────────────────────────────────────
+# AFL++ 
 if ! command -v afl-fuzz &>/dev/null; then
     echo "[2] Building AFL++..."
     git clone https://github.com/AFLplusplus/AFLplusplus /tmp/aflpp
@@ -18,8 +18,8 @@ else
     echo "[2] AFL++ already installed: $(afl-fuzz --version 2>&1 | head -1)"
 fi
 
-# ── Qiling QNX rootfs ────────────────────────────────────────────────────────
-# Qiling needs a rootfs to resolve shared library paths.
+# Unicorn QNX rootfs 
+# Unicorn needs a rootfs to resolve shared library paths.
 # Minimal rootfs: just needs libc and libm stubs.
 echo "[3] Setting up minimal QNX rootfs..."
 
@@ -29,13 +29,13 @@ if [ ! -d "$ROOTFS" ]; then
     echo "  WARNING: QNX rootfs not found at $ROOTFS"
     echo "  Creating minimal stub rootfs..."
     mkdir -p "$ROOTFS/lib" "$ROOTFS/usr/lib"
-    # Qiling will mock missing symbols — a minimal rootfs just needs the dir structure
+    # Unicorn will mock missing symbols - a minimal rootfs just needs the dir structure
     echo "  Created stub at $ROOTFS"
 else
     echo "  Found rootfs at $ROOTFS"
 fi
 
-# ── Verify binary ─────────────────────────────────────────────────────────────
+# Verify binary 
 BINARY="${VDEV_SHMEM_SO:-/home/hson/work/QNX/Hypervisor/vdev-shmem.so}"
 echo "[4] Checking target binary..."
 if [ -f "$BINARY" ]; then
@@ -48,7 +48,7 @@ else
     exit 1
 fi
 
-# ── Generate corpus ───────────────────────────────────────────────────────────
+# Generate corpus 
 echo "[5] Generating seed corpus..."
 python3 "$(dirname "$0")/gen_corpus.py"
 
