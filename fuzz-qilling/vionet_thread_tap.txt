@@ -1,0 +1,3 @@
+[+] Bắt đầu Fuzzing hàm: vionet_thread_tap tại 0x56558a90
+
+[!!!] Fuzzer Exception: 6707009
