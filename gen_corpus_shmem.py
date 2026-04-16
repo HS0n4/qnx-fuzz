@@ -26,7 +26,9 @@ import os
 import struct
 import pathlib
 
-OUT_DIR = pathlib.Path(__file__).parent / "corpus"
+from input_schema import ControlInput, PulseInput, ShmemWriteInput
+
+OUT_DIR = pathlib.Path(__file__).parent / "corpus_shmem"
 OUT_DIR.mkdir(exist_ok=True)
 
 
@@ -39,18 +41,14 @@ def make_factory(offset: int, size: int, payload: bytes,
                  conn_slot: int = 0) -> bytes:
     """mode=1 (factory), conn_slot bits, offset, size_hint, payload."""
     mode = 0x01 | ((conn_slot & 0x3) << 1)
-    size_idx = {1: 0, 2: 0x40, 4: 0x80, 8: 0xc0}.get(size, 0x80)
-    sub = struct.pack("<HH", offset, size_idx) + payload.ljust(size, b'\x00')[:size]
-    return bytes([mode]) + sub
+    return ShmemWriteInput(mode, offset, size, payload).encode()
 
 
 def make_data(offset: int, size: int, payload: bytes,
               conn_slot: int = 0) -> bytes:
     """mode=0 (data/control page), conn_slot bits, offset, size_hint, payload."""
     mode = 0x00 | ((conn_slot & 0x3) << 1)
-    size_idx = {1: 0, 2: 0x40, 4: 0x80, 8: 0xc0}.get(size, 0x80)
-    sub = struct.pack("<HH", offset, size_idx) + payload.ljust(size, b'\x00')[:size]
-    return bytes([mode]) + sub
+    return ShmemWriteInput(mode, offset, size, payload).encode()
 
 
 # Factory page seeds 
@@ -200,7 +198,7 @@ print("[*] vdshmem_control seeds:")
 
 def make_control(ctrl: int, arg: bytes = b"") -> bytes:
     """mode=0x20, ctrl byte, arg bytes (null-terminated)."""
-    return bytes([0x20, ctrl & 0xff]) + arg + b'\x00'
+    return ControlInput(ctrl & 0xff, arg + b'\x00').encode()
 
 
 # ctrl=0: init path (register system pulse, set signature)
@@ -274,7 +272,7 @@ print("[*] vdshmem_pulse seeds:")
 
 def make_pulse(code: int) -> bytes:
     """mode=0x40, code byte (signed int8)."""
-    return bytes([0x40, code & 0xff])
+    return PulseInput(code).encode()
 
 
 # code = -0x23 (0xdd) - the only value that triggers handler body

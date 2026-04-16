@@ -12,20 +12,21 @@ import sys
 import time
 import random
 import struct
-import signal
 import hashlib
 import argparse
-import traceback
 import multiprocessing
+import json
 from pathlib import Path
+from datetime import datetime, timezone
 
-# Import harness 
+# Import harness registry
 sys.path.insert(0, str(Path(__file__).parent))
-from harness_vwrite import ShmemHarness
+from oracle_common import OracleFinding
+from targets import TARGETS, get_target_spec
 
-CORPUS_DIR  = Path(__file__).parent / "corpus"
-CRASHES_DIR = Path(__file__).parent / "crashes"
-CRASHES_DIR.mkdir(exist_ok=True)
+DEFAULT_CORPUS_DIR  = Path(__file__).parent / "corpus"
+DEFAULT_CRASHES_DIR = Path(__file__).parent / "crashes"
+DEFAULT_CRASHES_DIR.mkdir(exist_ok=True)
 
 # Mutators 
 
@@ -78,12 +79,30 @@ def splice(a: bytes, b: bytes, rng: random.Random) -> bytes:
 
 # Fuzzer loop 
 
-def worker(worker_id: int, mode: str, seed: int):
+def resolve_target_paths(target: str) -> tuple[Path, Path, Path]:
+    base = Path(__file__).parent
+    spec = get_target_spec(target)
+    return spec.corpus_dir(base), spec.crashes_dir(base), spec.findings_dir(base)
+
+
+def normalize_mode(target: str, mode: str) -> str:
+    spec = get_target_spec(target)
+    if mode not in spec.allowed_modes:
+        raise ValueError(
+            f"mode {mode!r} is invalid for target {target!r}; "
+            f"allowed={sorted(spec.allowed_modes)}"
+        )
+    return mode
+
+
+def worker(worker_id: int, target: str, mode: str, seed: int,
+           corpus_dir: Path, crashes_dir: Path, findings_dir: Path):
     rng = random.Random(seed)
-    harness = ShmemHarness(mode=mode)
+    spec = get_target_spec(target)
+    harness = spec.load_harness_cls()(mode=mode)
     harness.setup()
 
-    corpus = [f.read_bytes() for f in sorted(CORPUS_DIR.iterdir()) if f.is_file()]
+    corpus = [f.read_bytes() for f in sorted(corpus_dir.iterdir()) if f.is_file()]
     if not corpus:
         print(f"[!] worker {worker_id}: corpus empty", flush=True)
         return
@@ -95,9 +114,33 @@ def worker(worker_id: int, mode: str, seed: int):
     def save_crash(data: bytes, exc: Exception):
         nonlocal crashes
         h = hashlib.md5(data).hexdigest()[:8]
-        p = CRASHES_DIR / f"crash_{worker_id}_{h}.bin"
-        p.write_bytes(data)
-        print(f"[!] W{worker_id} CRASH #{crashes}: {exc} -> {p}", flush=True)
+        out_dir = findings_dir if isinstance(exc, OracleFinding) else crashes_dir
+        prefix = "finding" if isinstance(exc, OracleFinding) else "crash"
+        stem = f"{prefix}_{worker_id}_{h}"
+        artifact_path = out_dir / f"{stem}.bin"
+        manifest_path = out_dir / f"{stem}.json"
+        artifact_path.write_bytes(data)
+
+        manifest = {
+            "artifact_kind": prefix,
+            "target": target,
+            "mode": mode,
+            "worker_id": worker_id,
+            "input_md5": h,
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "input_path": str(artifact_path),
+            "message": str(exc),
+            "exception_type": type(exc).__name__,
+        }
+        if isinstance(exc, OracleFinding):
+            manifest["finding"] = {
+                "kind": exc.finding.kind,
+                "title": exc.finding.title,
+                "detail": exc.finding.detail,
+            }
+
+        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+        print(f"[!] W{worker_id} {prefix.upper()} #{crashes}: {exc} -> {artifact_path}", flush=True)
         crashes += 1
 
     while True:
@@ -125,22 +168,33 @@ def worker(worker_id: int, mode: str, seed: int):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode",  choices=["factory", "data", "full"], default="full")
+    parser.add_argument("--target", choices=sorted(TARGETS), default="shmem")
+    parser.add_argument("--mode", default="full",
+                        help="shmem: factory|data|full; vioblk/vionet: vwrite|vread|full")
     parser.add_argument("--jobs",  type=int, default=1)
     parser.add_argument("--seed",  type=int, default=0x1337)
     args = parser.parse_args()
 
-    print(f"[*] Standalone fuzzer: mode={args.mode} jobs={args.jobs}")
-    print(f"[*] Corpus: {CORPUS_DIR} ({len(list(CORPUS_DIR.iterdir()))} seeds)")
-    print(f"[*] Crashes -> {CRASHES_DIR}")
+    corpus_dir, crashes_dir, findings_dir = resolve_target_paths(args.target)
+    mode = normalize_mode(args.target, args.mode)
+    crashes_dir.mkdir(exist_ok=True)
+    findings_dir.mkdir(exist_ok=True)
+
+    print(f"[*] Standalone fuzzer: target={args.target} mode={mode} jobs={args.jobs}")
+    print(f"[*] Corpus: {corpus_dir} ({len(list(corpus_dir.iterdir()))} seeds)")
+    print(f"[*] Crashes -> {crashes_dir}")
+    print(f"[*] Findings -> {findings_dir}")
     print()
 
     if args.jobs == 1:
-        worker(0, args.mode, args.seed)
+        worker(0, args.target, mode, args.seed, corpus_dir, crashes_dir, findings_dir)
     else:
         procs = []
         for i in range(args.jobs):
-            p = multiprocessing.Process(target=worker, args=(i, args.mode, args.seed + i))
+            p = multiprocessing.Process(
+                target=worker,
+                args=(i, args.target, mode, args.seed + i, corpus_dir, crashes_dir, findings_dir),
+            )
             p.start()
             procs.append(p)
         try:

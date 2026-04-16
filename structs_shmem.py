@@ -1,7 +1,7 @@
 """
-structs.py - Confirmed memory layout for vdev-shmem.so fuzzing harness.
+structs_shmem.py - Confirmed memory layout for vdev-shmem.so.sym fuzzing harness.
 
-All offsets verified from Ghidra disassembly of vdev-shmem.so (base 0x100000).
+All offsets verified from Ghidra disassembly of vdev-shmem.so.sym (base 0x100000).
 
 vdshmem_vwrite @ 0x102530:
   00102551: MOV R12,qword ptr [RDI]        -> vdev+0x00 = v_device
@@ -41,7 +41,6 @@ client_connection (conns[i]):
 """
 
 import struct
-import ctypes
 
 # vdev_t field offsets 
 VDEV_V_DEVICE       = 0x00   # void*           -> shmem_state*

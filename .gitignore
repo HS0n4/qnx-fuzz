@@ -18,3 +18,8 @@ corpus/
 *~
 .vscode/
 .idea/
+.codex
+corpus_shmem/
+corpus_vioblk/
+corpus_vionet/
+bin_files/

@@ -1,66 +1,45 @@
 #!/bin/bash
-# setup.sh - Cài đặt dependencies cho Unicorn-based fuzzing harness
+# setup.sh - Install dependencies and generate seed corpora for Unicorn harnesses.
 set -euo pipefail
 
-echo "=== vdev-shmem.so Unicorn Fuzz Setup ==="
+ROOT="$(cd "$(dirname "$0")" && pwd)"
 
-# Python dependencies 
+echo "=== Unicorn Fuzz Setup ==="
+
 echo "[1] Installing Python packages..."
-pip install Unicorn unicorn capstone keystone-engine
+pip install unicorn pyelftools capstone keystone-engine
 
-# AFL++ 
-if ! command -v afl-fuzz &>/dev/null; then
-    echo "[2] Building AFL++..."
-    git clone https://github.com/AFLplusplus/AFLplusplus /tmp/aflpp
-    make -C /tmp/aflpp distrib
-    sudo make -C /tmp/aflpp install
+if ! command -v afl-fuzz >/dev/null 2>&1; then
+    echo "[2] AFL++ not found."
+    echo "    Install it manually if you need AFL++ TUI or crash management."
 else
     echo "[2] AFL++ already installed: $(afl-fuzz --version 2>&1 | head -1)"
 fi
 
-# Unicorn QNX rootfs 
-# Unicorn needs a rootfs to resolve shared library paths.
-# Minimal rootfs: just needs libc and libm stubs.
-echo "[3] Setting up minimal QNX rootfs..."
+echo "[3] Verifying target binaries..."
+python3 "$ROOT/target_cli.py" verify-binaries
+for target in shmem vioblk vionet; do
+    binary="$(python3 "$ROOT/target_cli.py" describe "$target" --field binary_path)"
+    file "$binary"
+done
 
-ROOTFS="${QNX_ROOTFS:-/home/hson/work/QNX/repo/rootfs}"
+echo "[4] Generating seed corpora..."
+python3 "$ROOT/target_cli.py" generate-corpora
 
-if [ ! -d "$ROOTFS" ]; then
-    echo "  WARNING: QNX rootfs not found at $ROOTFS"
-    echo "  Creating minimal stub rootfs..."
-    mkdir -p "$ROOTFS/lib" "$ROOTFS/usr/lib"
-    # Unicorn will mock missing symbols - a minimal rootfs just needs the dir structure
-    echo "  Created stub at $ROOTFS"
-else
-    echo "  Found rootfs at $ROOTFS"
-fi
-
-# Verify binary 
-BINARY="${VDEV_SHMEM_SO:-/home/hson/work/QNX/Hypervisor/vdev-shmem.so}"
-echo "[4] Checking target binary..."
-if [ -f "$BINARY" ]; then
-    echo "  Found: $BINARY"
-    file "$BINARY"
-    echo "  Size: $(du -sh "$BINARY" | cut -f1)"
-else
-    echo "  ERROR: Binary not found at $BINARY"
-    echo "  Set VDEV_SHMEM_SO env var to correct path"
-    exit 1
-fi
-
-# Generate corpus 
-echo "[5] Generating seed corpus..."
-python3 "$(dirname "$0")/gen_corpus.py"
-
-echo ""
+echo
 echo "=== Setup complete ==="
-echo ""
-echo "Next steps:"
-echo "  # Test single run:"
-echo "  python3 harness_vwrite.py corpus/factory_create_1page"
-echo ""
-echo "  # Run AFL++:"
-echo "  ./run_afl.sh"
-echo ""
-echo "  # Debug mode:"
-echo "  python3 harness_vwrite.py corpus/factory_create_1page --debug"
+echo
+echo "Quick smoke tests:"
+echo "  python3 $ROOT/harness_shmem.py $ROOT/corpus_shmem/factory_create_1page"
+echo "  python3 $ROOT/harness_vioblk.py $ROOT/corpus_vioblk/vwrite_normal"
+echo "  python3 $ROOT/harness_vionet.py $ROOT/corpus_vionet/vwrite_normal"
+echo
+echo "Standalone fuzzing:"
+echo "  $ROOT/run_afl.sh shmem"
+echo "  $ROOT/run_afl.sh vioblk"
+echo "  $ROOT/run_afl.sh vionet"
+echo
+echo "Debug mode:"
+echo "  python3 $ROOT/harness_shmem.py $ROOT/corpus_shmem/factory_create_1page --debug"
+echo "  python3 $ROOT/harness_vioblk.py $ROOT/corpus_vioblk/vwrite_normal --debug"
+echo "  python3 $ROOT/harness_vionet.py $ROOT/corpus_vionet/vwrite_normal --debug"
