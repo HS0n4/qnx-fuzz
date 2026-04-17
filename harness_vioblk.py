@@ -49,6 +49,7 @@ from structs_vioblk import (
 from input_schema import ControlInput, MmioInput
 from target_oracles import VioblkIntegrityOracle
 from emu_core import BaseHarness, FakeHeap, FuzzStream
+from oracle_common import raise_oracle
 from hooks_common import (
     reg_clock_gettime_hook,
     reg_errno_hooks,
@@ -85,6 +86,14 @@ def set_fuzz_data(data: bytes):
 
 def _fuzz_read(n: int) -> bytes:
     return _fuzz.read(n)
+
+
+def _raise_vioblk_qvm_outff(msg: str) -> None:
+    raise_oracle(
+        "oracle",
+        "vioblk qvm_outff failure",
+        msg,
+    )
 
 
 # ---- Hook dispatch builder ----
@@ -143,7 +152,7 @@ def make_hook_dispatch(heap: FakeHeap, stubs: dict[str, int]) -> tuple:
     reg_guest_helpers(reg, log)
 
     # -- qvm --
-    reg_qvm_outff_hook(reg, log)
+    reg_qvm_outff_hook(reg, log, failure_handler=_raise_vioblk_qvm_outff)
 
     reg_return_zero(reg, [
         "qvm_outf", "qvm_report", "qvm_parse_num",
@@ -399,6 +408,42 @@ class VioblkHarness(BaseHarness):
             self.gcp_addr,
         )
 
+    def _prime_call(self, fn_addr: int, registers: dict[int, int], *, stack_bias: int = 0x100):
+        mu = self.mu
+        rsp = self.stack_base + self.stack_size - stack_bias
+        mu.reg_write(UC_X86_REG_RSP, rsp)
+        for reg, value in registers.items():
+            mu.reg_write(reg, value)
+        rsp -= 8
+        mu.mem_write(rsp, struct.pack("<Q", self.sentinel))
+        mu.reg_write(UC_X86_REG_RSP, rsp)
+        mu.reg_write(UC_X86_REG_RIP, fn_addr)
+
+    def _prime_vdev_entry(self, fn_addr: int, cookie: int):
+        self._prime_call(
+            fn_addr,
+            {
+                UC_X86_REG_RDI: self.vdev_addr,
+                UC_X86_REG_RSI: cookie,
+                UC_X86_REG_RDX: self.vopnd_addr,
+                UC_X86_REG_RCX: self.oopnd_addr,
+                UC_X86_REG_R8: self.gcp_addr,
+            },
+        )
+
+    def _prime_control_entry(self, ctrl: int, arg_bytes: bytes):
+        mu = self.mu
+        payload = arg_bytes[:self._arg_buf_sz - 1]
+        mu.mem_write(self._arg_buf, payload + b'\x00')
+        self._prime_call(
+            self.fn_control,
+            {
+                UC_X86_REG_RDI: self.vdev_addr,
+                UC_X86_REG_RSI: ctrl & 0xffffffff,
+                UC_X86_REG_RDX: self._arg_buf,
+            },
+        )
+
     def _select_entrypoint(self, selector: int) -> int | None:
         is_vread = selector >= 0x10
         if self.mode == "vwrite":
@@ -421,36 +466,38 @@ class VioblkHarness(BaseHarness):
           byte[4:]:  fuzz data (consumed by vio_write/vio_read mock
                      and guest_cpu_read mock)
         """
+        if not self.prepare_input(data):
+            return
+        self.mu.emu_start(self.mu.reg_read(UC_X86_REG_RIP), self.sentinel, timeout=5_000_000)
+        self.run_oracles()
+
+    def prepare_input(self, data: bytes) -> bool:
         self._restore_snapshot()
 
-        # vioblk_control path
         control = ControlInput.decode(data)
         if control is not None:
-            self._call_control(control.ctrl, control.arg)
-            self.run_oracles()
-            return
+            self._prime_control_entry(control.ctrl, control.arg)
+            return True
 
-        # vwrite / vread
         mmio = MmioInput.decode(data)
         if mmio is None:
-            return
+            return False
 
         selector = mmio.selector
         off = mmio.offset % 0x200
         size = mmio.size
         set_fuzz_data(mmio.payload)
 
-        self.mu.mem_write(self.vopnd_addr,
-                          pack_vopnd(MMIO_BASE_GPA + off, size, 0))
+        self.mu.mem_write(self.vopnd_addr, pack_vopnd(MMIO_BASE_GPA + off, size, 0))
         self.mu.mem_write(self.oopnd_addr, pack_vopnd(0, size, 0))
 
         cookie = selector & 0xf
-
         fn_addr = self._select_entrypoint(selector)
-        if fn_addr is not None:
-            self._call_fn(fn_addr, cookie)
+        if fn_addr is None:
+            return False
 
-        self.run_oracles()
+        self._prime_vdev_entry(fn_addr, cookie)
+        return True
 
     def _call_control(self, ctrl: int, arg_bytes: bytes):
         """Call vioblk_control(vdp, ctrl, arg)."""

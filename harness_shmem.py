@@ -226,10 +226,11 @@ def make_hook_dispatch(heap: FakeHeap, stubs: dict[str, int],
         mu.reg_write(UC_X86_REG_RAX, ptr)
     reg(["gasp_find_free"], _gasp_find_free)
 
-    import random as _rnd
     def _gasp_rss(mu, addr):
-        # 10% chance of failure -> triggers qvm_outff("failed removing shmem region")
-        mu.reg_write(UC_X86_REG_RAX, 0 if _rnd.random() < 0.10 else 1)
+        # Keep the failure path fuzzable, but derive it from input bytes so
+        # repeated runs with the same testcase stay deterministic.
+        decision = _fuzz_read(1)[0]
+        mu.reg_write(UC_X86_REG_RAX, 0 if (decision % 10) == 0 else 1)
     reg(["gasp_region_set_soft"], _gasp_rss)
 
     # guest_cpu_read 

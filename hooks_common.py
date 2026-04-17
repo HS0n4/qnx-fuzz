@@ -52,7 +52,7 @@ def reg_errno_hooks(reg, heap, stack_smash_message: str = "__stack_chk_fail: sta
     return errno_buf
 
 
-def reg_qvm_outff_hook(reg, log, *, read_size: int = 80):
+def reg_qvm_outff_hook(reg, log, *, read_size: int = 80, failure_handler=None):
     def _qvm_outff(mu, addr):
         fmt = mu.reg_read(UC_X86_REG_RSI)
         msg = "qvm_outff"
@@ -62,6 +62,9 @@ def reg_qvm_outff_hook(reg, log, *, read_size: int = 80):
             log.warning("qvm_outff: %s", msg)
         except Exception:
             pass
+        if failure_handler is not None:
+            failure_handler(msg)
+            raise RuntimeError("qvm_outff failure handler returned unexpectedly")
         raise Exception(f"qvm_outff: {msg}")
     reg(["qvm_outff"], _qvm_outff)
 

@@ -31,9 +31,13 @@ def load_artifact_context(path: Path) -> tuple[dict | None, Path]:
         input_path = Path(manifest["input_path"])
         return manifest, input_path
 
-    manifest_path = path.with_suffix(".json")
-    if manifest_path.is_file():
-        return json.loads(manifest_path.read_text()), path
+    manifest_candidates = [
+        path.parent / f"{path.name}.json",
+        path.with_suffix(".json"),
+    ]
+    for manifest_path in manifest_candidates:
+        if manifest_path.is_file():
+            return json.loads(manifest_path.read_text()), path
     return None, path
 
 
@@ -204,6 +208,13 @@ def cmd_afl_run(args) -> int:
     findings_dir = Path(args.output).resolve() if args.output else spec.findings_dir(ROOT)
     mode = args.mode or spec.default_mode
     harness_script = spec.harness_script_path(ROOT)
+    use_unicornafl = args.driver == "unicornafl"
+
+    if use_unicornafl:
+        if spec.name != "vioblk":
+            print("unicornafl driver is only wired for vioblk right now", file=sys.stderr)
+            return 1
+        harness_script = ROOT / "harness_vioblk_unicornafl.py"
 
     if not corpus_dir.is_dir() or not any(corpus_dir.iterdir()):
         print(f"[!] Corpus empty for {spec.name}. Generating seeds...")
@@ -212,10 +223,11 @@ def cmd_afl_run(args) -> int:
     findings_dir.mkdir(parents=True, exist_ok=True)
 
     env = dict(os.environ)
-    env.setdefault("AFL_NO_FORKSRV", "1")
     env.setdefault("AFL_SKIP_BIN_CHECK", "1")
     env.setdefault("AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES", "1")
     env.setdefault("AFL_SKIP_CPUFREQ", "1")
+    if not use_unicornafl:
+        env.setdefault("AFL_NO_FORKSRV", "1")
 
     cmd = [
         args.afl_bin,
@@ -223,20 +235,24 @@ def cmd_afl_run(args) -> int:
         "-o", str(findings_dir),
         "-t", str(args.timeout),
     ]
+    if use_unicornafl:
+        cmd.append("-U")
     if args.extra_afl_args:
         cmd.extend(args.extra_afl_args)
     cmd.extend([
         "--",
         sys.executable,
         str(harness_script),
-        "@@",
         "--mode",
         mode,
     ])
+    if not use_unicornafl:
+        cmd.insert(-2, "@@")
 
     print("=== AFL++ Unicorn Coverage Run ===")
     print(f"  Target   : {spec.name}")
     print(f"  Harness  : {harness_script}")
+    print(f"  Driver   : {args.driver}")
     print(f"  Corpus   : {corpus_dir}")
     print(f"  Output   : {findings_dir}")
     print(f"  Mode     : {mode}")
@@ -310,7 +326,7 @@ def cmd_minimize(args) -> int:
     )
     out_path.write_bytes(minimized)
 
-    manifest_out = out_path.with_suffix(".json")
+    manifest_out = out_path.parent / f"{out_path.name}.json"
     result = execute_input(target, mode, minimized)
     out_manifest = {
         "artifact_kind": "finding" if result["finding"] else ("ok" if result["ok"] else "crash"),
@@ -380,9 +396,10 @@ def build_parser():
     p.add_argument("target", choices=sorted(TARGETS))
     p.add_argument("--mode")
     p.add_argument("--output")
+    p.add_argument("--driver", choices=("classic", "unicornafl"), default="classic")
     p.add_argument("--timeout", type=int, default=10000)
     p.add_argument("--afl-bin", default="afl-fuzz")
-    p.add_argument("extra_afl_args", nargs=argparse.REMAINDER)
+    p.add_argument("extra_afl_args", nargs="*")
     p.set_defaults(func=cmd_afl_run)
 
     p = sub.add_parser("replay")
