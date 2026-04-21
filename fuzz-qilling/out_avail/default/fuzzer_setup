@@ -1,0 +1,6 @@
+# environment variables:
+AFL_CUSTOM_INFO_PROGRAM=python3
+AFL_CUSTOM_INFO_PROGRAM_ARGV=fuzz_router.py virtq_avail_get @@
+AFL_CUSTOM_INFO_OUT=out_avail//default
+# command line:
+'afl-fuzz' '-i' 'in/' '-o' 'out_avail/' '-U' '-t' '2000' '--' 'python3' 'fuzz_router.py' 'virtq_avail_get' '@@'

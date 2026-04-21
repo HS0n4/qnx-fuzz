@@ -1,0 +1,63 @@
+                             **************************************************************
+                             *                          FUNCTION                          *
+                             **************************************************************
+                             uint virtq_avail_get(virtq * vq)
+             uint              EAX:4          <RETURN>
+             virtq *           RDI:8          vq
+             virtq_internal    RDI:8          viq
+                             virtq_avail_get                                 XREF[9]:     Entry Point(*), 
+                                                                                          vionet_tx:0010251d(c), 
+                                                                                          vionet_tx:00102576(c), 
+                                                                                          vionet_rx:001034c2(c), 
+                                                                                          vionet_rx:00103809(c), 
+                                                                                          vionet_rx:0010387e(c), 
+                                                                                          vionet_thread_tap:00103b47(c), 
+                                                                                          00104db0, 001053a0(*)  
+                             virtq_avail_get.c:33 (4)
+                             virtq_avail_get.c:34 (4)
+                             virtq_avail_get.c:35 (4)
+        001047b0 48 8b 4f 08     MOV        RCX,qword ptr [RDI + vq->avail]
+                             virtq_avail_get.c:36 (10)
+        001047b4 0f b7 47 48     MOVZX      EAX,word ptr [RDI + viq->next_avail]
+        001047b8 66 39 41 02     CMP        word ptr [RCX + 0x2],AX
+        001047bc 74 22           JZ         LAB_001047e0
+                             virtq_avail_get.c:41 (3)
+        001047be 0f ae f0        MFENCE
+                             virtq_avail_get.c:42 (3)
+        001047c1 8b 47 18        MOV        EAX,dword ptr [RDI + viq+0x18]
+                             virtq_avail_get.c:42 (4)
+        001047c4 0f b7 57 48     MOVZX      EDX,word ptr [RDI + viq->next_avail]
+                             virtq_avail_get.c:42 (3)
+        001047c8 83 e8 01        SUB        EAX,0x1
+                             virtq_avail_get.c:42 (2)
+        001047cb 21 d0           AND        EAX,EDX
+                             virtq_avail_get.c:43 (3)
+        001047cd 83 c2 01        ADD        EDX,0x1
+                             virtq_avail_get.c:42 (3)
+        001047d0 0f b7 c0        MOVZX      EAX,AX
+                             virtq_avail_get.c:42 (5)
+        001047d3 0f b7 44        MOVZX      EAX,word ptr [RCX + RAX*0x2 + 0x4]
+                 41 04
+                             virtq_avail_get.c:43 (4)
+        001047d8 66 89 57 48     MOV        word ptr [RDI + viq->next_avail],DX
+                             virtq_avail_get.c:44 (4)
+        001047dc c3              RET
+        001047dd 0f              ??         0Fh
+        001047de 1f              ??         1Fh
+        001047df 00              ??         00h
+                             LAB_001047e0                                    XREF[1]:     001047bc(j)  
+                             virtq_avail_get.c:37 (5)
+        001047e0 b8 ff ff        MOV        EAX,0xffff
+                 00 00
+                             virtq_avail_get.c:45 (1)
+        001047e5 c3              RET
+        001047e6 66              align      align(1)
+        001047e7 2e              ??         2Eh    .
+        001047e8 0f              ??         0Fh
+        001047e9 1f              ??         1Fh
+        001047ea 84              ??         84h
+        001047eb 00              ??         00h
+        001047ec 00              ??         00h
+        001047ed 00              ??         00h
+        001047ee 00              ??         00h
+        001047ef 00              ??         00h

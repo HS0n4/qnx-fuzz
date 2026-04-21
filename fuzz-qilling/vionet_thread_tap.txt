@@ -1,3 +1,185 @@
-[+] Bắt đầu Fuzzing hàm: vionet_thread_tap tại 0x56558a90
-
-[!!!] Fuzzer Exception: 6707009
+                             **************************************************************
+                             *                          FUNCTION                          *
+                             **************************************************************
+                             void * __stdcall vionet_thread_tap(void * thread_ctx)
+             void *            RAX:8          <RETURN>                                XREF[1]:     00103b4f(W)  
+             void *            RDI:8          thread_ctx
+             undefined2        AX:2           desc_idx                                XREF[1]:     00103b4f(W)  
+             undefined8        Stack[-0x40]:8 local_40                                XREF[2]:     00103ac0(W), 
+                                                                                                   00103b88(R)  
+             vio_iov           Stack[-0x68]   iov                                     XREF[3,5]:   00103ae3(W), 
+                                                                                                   00103afb(*), 
+                                                                                                   00103c02(R), 
+                                                                                                   00103ae8(W), 
+                                                                                                   00103b2e(W), 
+                                                                                                   00103aed(W), 
+                                                                                                   00103c07(R), 
+                                                                                                   00103bfd(R)  
+             iov_t             Stack[-0x78]   hdrv                                    XREF[2,1]:   00103b00(*), 
+                                                                                                   00103cbd(W), 
+                                                                                                   00103cce(W)  
+             virtio_net_hdr    Stack[-0x84]   net_hdr                                 XREF[2,1]:   00103b0d(*), 
+                                                                                                   00103cc5(W), 
+                                                                                                   00103cb5(W)  
+             undefined8        Stack[-0x90]:8 local_90                                XREF[2]:     00103b17(W), 
+                                                                                                   00103ca5(R)  
+             undefined8        Stack[-0x98]:8 local_98                                XREF[2]:     00103b12(W), 
+                                                                                                   00103ca0(R)  
+             undefined4        Stack[-0x9c]:4 local_9c                                XREF[3]:     00103c1e(W), 
+                                                                                                   00103c46(R), 
+                                                                                                   00103cd8(R)  
+             undefined8        Stack[-0xa8]:8 local_a8                                XREF[5]:     00103c15(W), 
+                                                                                                   00103c50(R), 
+                                                                                                   00103c78(W), 
+                                                                                                   00103c8d(R), 
+                                                                                                   00103ce2(R)  
+             undefined8        Stack[-0xb0]:8 local_b0                                XREF[4]:     00103b08(W), 
+                                                                                                   00103be0(R), 
+                                                                                                   00103c6f(R), 
+                                                                                                   00103d1c(R)  
+             undefined8        Stack[-0xb8]:8 local_b8                                XREF[6]:     00103ab9(*), 
+                                                                                                   00103beb(*), 
+                                                                                                   00103c32(*), 
+                                                                                                   00103c5a(*), 
+                                                                                                   00103c74(*), 
+                                                                                                   00103d18(*)  
+             undefined8        HASH:5f8d375   vdev
+             undefined8        HASH:e1c62f5   dev_mtx
+                             vionet_thread_tap                               XREF[4]:     Entry Point(*), 
+                                                                                          vionet_control:00102e44(*), 
+                                                                                          00104d28, 00104ff8(*)  
+                             tap_support.c:42 (2)
+        00103a90 41 57           PUSH       R15
+                             tap_support.c:48 (4)
+        00103a92 66 0f ef c0     PXOR       XMM0,XMM0
+                             tap_support.c:42 (18)
+        00103a96 41 56           PUSH       R14
+        00103a98 41 55           PUSH       R13
+        00103a9a 41 54           PUSH       R12
+        00103a9c 55              PUSH       RBP
+        00103a9d 48 89 fd        MOV        RBP,thread_ctx
+        00103aa0 53              PUSH       RBX
+        00103aa1 48 81 ec        SUB        RSP,0x88
+                 88 00 00 00
+                             tap_support.c:44 (3)
+        00103aa8 48 8b 0f        MOV        RCX,qword ptr [thread_ctx]
+                             tap_support.c:45 (3)
+        00103aab 8b 57 18        MOV        EDX,dword ptr [thread_ctx + 0x18]
+                             tap_support.c:42 (7)
+        00103aae 48 8b 05        MOV        RAX,qword ptr [->__stack_chk_guard]              = 00307060
+                 13 25 20 00
+                             tap_support.c:50 (4)
+        00103ab5 4c 8d 79 38     LEA        R15,[RCX + 0x38]
+                             tap_support.c:44 (4)
+        00103ab9 48 89 0c 24     MOV        qword ptr [RSP]=>local_b8,RCX
+                             tap_support.c:42 (10)
+        00103abd 48 8b 18        MOV        RBX,qword ptr [RAX]=>__stack_chk_guard           = ??
+        00103ac0 48 89 5c        MOV        qword ptr [RSP + local_40],RBX
+                 24 78
+        00103ac5 31 db           XOR        EBX,EBX
+                             tap_support.c:43 (3)
+                             tap_support.c:44 (3)
+        00103ac7 48 8b 19        MOV        RBX,qword ptr [RCX]
+                             tap_support.c:45 (8)
+        00103aca 48 8d 04        LEA        RAX,[RDX*0x8]
+                 d5 00 00 
+                 00 00
+                             tap_support.c:50 (3)
+        00103ad2 4c 89 ff        MOV        thread_ctx,R15
+                             tap_support.c:45 (14)
+        00103ad5 48 29 d0        SUB        RAX,RDX
+        00103ad8 48 8b 73 08     MOV        RSI,qword ptr [RBX + 0x8]
+        00103adc 48 8d 04 c6     LEA        RAX,[RSI + RAX*0x8]
+        00103ae0 4c 8b 30        MOV        R14,qword ptr [RAX]
+                             tap_support.c:46 (19)
+                             tap_support.c:47 (19)
+                             tap_support.c:48 (19)
+        00103ae3 0f 29 44        MOVAPS     xmmword ptr [RSP + iov.vi_iov],XMM0
+                 24 50
+        00103ae8 0f 29 44        MOVAPS     xmmword ptr [RSP + iov.vi_iov_len],XMM0
+                 24 60
+        00103aed 48 c7 44        MOV        qword ptr [RSP + iov.vi_count],0x0
+                 24 70 00 
+                 00 00 00
+                             tap_support.c:50 (5)
+        00103af6 e8 a5 e5        CALL       <EXTERNAL>::pthread_mutex_lock                   int pthread_mutex_lock(pthread_m
+                 ff ff
+                             tap_support.c:90 (5)
+        00103afb 48 8d 74        LEA        RSI=>iov,[RSP + 0x50]
+                 24 50
+                             tap_support.c:120 (8)
+        00103b00 48 8d 4c        LEA        RCX=>hdrv,[RSP + 0x40]
+                 24 40
+        00103b05 8b 43 28        MOV        EAX,dword ptr [RBX + 0x28]
+                             tap_support.c:90 (5)
+        00103b08 48 89 74        MOV        qword ptr [RSP + local_b0],RSI
+                 24 08
+                             tap_support.c:119 (10)
+        00103b0d 48 8d 74        LEA        RSI=>net_hdr,[RSP + 0x34]
+                 24 34
+        00103b12 48 89 74        MOV        qword ptr [RSP + local_98],RSI
+                 24 20
+                             tap_support.c:120 (12)
+        00103b17 48 89 4c        MOV        qword ptr [RSP + local_90],RCX
+                 24 28
+        00103b1c 0f 1f 40 00     NOP        dword ptr [RAX]
+                             LAB_00103b20                                    XREF[3]:     00103b75(j), 00103c96(j), 
+                                                                                          00103d4d(j)  
+        00103b20 8b 55 14        MOV        EDX,dword ptr [RBP + 0x14]
+                             tap_support.c:53 (8)
+        00103b23 a8 02           TEST       AL,0x2
+        00103b25 0f 84 85        JZ         LAB_00103bb0
+                 00 00 00
+                             tap_support.c:61 (7)
+        00103b2b 8b 4b 2c        MOV        ECX,dword ptr [RBX + 0x2c]
+        00103b2e 89 4c 24 6c     MOV        dword ptr [RSP + iov.vi_hdr_len],ECX
+                             tap_support.c:62 (4)
+        00103b32 85 d2           TEST       EDX,EDX
+        00103b34 75 06           JNZ        LAB_00103b3c
+                             tap_support.c:63 (6)
+        00103b36 83 e0 f7        AND        EAX,0xfffffff7
+        00103b39 89 43 28        MOV        dword ptr [RBX + 0x28],EAX
+                             LAB_00103b3c                                    XREF[1]:     00103b34(j)  
+                             tap_support.c:66 (4)
+        00103b3c 49 8b 46 10     MOV        RAX,qword ptr [R14 + 0x10]
+                             tap_support.c:72 (3)
+        00103b40 4c 89 f7        MOV        thread_ctx,R14
+                             tap_support.c:66 (4)
+        00103b43 66 83 08 01     OR         word ptr [RAX],0x1
+                             tap_support.c:68 (8)
+                             tap_support.c:69 (8)
+                             tap_support.c:70 (8)
+                             tap_support.c:72 (8)
+        00103b47 e8 64 0c        CALL       virtq_avail_get                                  uint virtq_avail_get(virtq * vq)
+                 00 00
+        00103b4c 41 89 c4        MOV        R12D,EAX
+                             tap_support.c:73 (6)
+        00103b4f 66 83 f8 ff     CMP        desc_idx,-0x1
+        00103b53 75 7b           JNZ        LAB_00103bd0
+                             tap_support.c:74 (4)
+        00103b55 49 8b 46 10     MOV        desc_idx,qword ptr [R14 + 0x10]
+                             vionet.h:80 (3)
+        00103b59 8b 4d 14        MOV        ECX,dword ptr [RBP + 0x14]
+                             tap_support.c:74 (4)
+        00103b5c 66 83 20 fe     AND        word ptr [desc_idx],0xfffe
+                             tap_support.c:79 (4)
+                             vionet.h:78 (4)
+                             vionet.h:80 (4)
+        00103b60 85 c9           TEST       ECX,ECX
+        00103b62 74 50           JZ         LAB_00103bb4
+                             LAB_00103b64                                    XREF[2]:     00103bb2(j), 00103bcb(j)  
+                             vionet.h:80 (12)
+                             tap_support.c:80 (12)
+        00103b64 48 8d 7d 0c     LEA        thread_ctx,[RBP + 0xc]
+        00103b68 4c 89 fe        MOV        RSI,R15
+        00103b6b e8 40 e5        CALL       <EXTERNAL>::pthread_cond_wait                    int pthread_cond_wait(pthread_co
+                 ff ff
+                             tap_support.c:81 (3)
+        00103b70 8b 43 28        MOV        desc_idx,dword ptr [RBX + 0x28]
+                             tap_support.c:81 (4)
+        00103b73 a8 80           TEST       desc_idx,0x80
+        00103b75 74 a9           JZ         LAB_00103b20
+                             tap_support.c:82 (8)
+        00103b77 4c 89 ff        MOV        thread_ctx,R15
+        00103b7a e8 71 e4        CALL       <EXTERNAL>::pthread_mutex_unlock                 int pthread_mutex_unlock(pthread
+                 ff ff

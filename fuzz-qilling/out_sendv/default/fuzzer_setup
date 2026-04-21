@@ -1,0 +1,6 @@
+# environment variables:
+AFL_CUSTOM_INFO_PROGRAM=python3
+AFL_CUSTOM_INFO_PROGRAM_ARGV=fuzz_router.py qvm_vdevpeer_sendv @@
+AFL_CUSTOM_INFO_OUT=out_sendv//default
+# command line:
+'afl-fuzz' '-i' 'in/' '-o' 'out_sendv/' '-U' '-t' '2000' '--' 'python3' 'fuzz_router.py' 'qvm_vdevpeer_sendv' '@@'

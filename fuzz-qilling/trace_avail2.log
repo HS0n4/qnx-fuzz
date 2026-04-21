@@ -1,0 +1,35 @@
+[+] Mapped MEM_BASE 0x50000000 size 0x100000
+[+] Mapped STACK 0x60000000
+[+] lib_base    = 0x70000000
+[+] target      = 0x700047b0 (offset 0x47b0)
+[+] vq      = 0x50000000
+[+] avail   = 0x50001000
+[+] Ghi vq->avail=&avail, vq->num=64, vq->next_avail=0
+[+] Ghi avail->idx=0x1 (phải khác next_avail)
+
+[*] Bắt đầu trace tại 0x700047b0...
+
+
+======================================================================
+[!] MEMORY FAULT: READ_UNMAPPED
+    Address bị truy cập: 0x0000000050000008
+    RIP                 : 0x00000000700047b0 (lib+0x47b0)
+    Size = 8, Value = 0x0
+======================================================================
+
+
+======================================================================
+[+] Tổng instructions đã chạy: 1
+[+] Hàm có RET sạch sẽ      : KHÔNG
+======================================================================
+
+[*] Trace 30 instruction đầu tiên:
+idx    lib+offset  bytes                     registers
+---  ------------  ------------------------  ----------------------------------------
+  0  lib+0x47b0  488b4f08                  rax=0x0 rdi=0x50000000 rcx=0x0
+
+======================================================================
+[*] PHÂN TÍCH:
+    HÀM RETURN NGAY (1 instructions)
+    → Có lệnh check ở đầu hàm trả về error ngay lập tức
+    → Cần kiểm tra struct field tại RDI=0x50000000 bằng Ghidra

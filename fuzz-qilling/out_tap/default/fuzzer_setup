@@ -1,0 +1,6 @@
+# environment variables:
+AFL_CUSTOM_INFO_PROGRAM=python3
+AFL_CUSTOM_INFO_PROGRAM_ARGV=fuzz_router.py vionet_thread_tap @@
+AFL_CUSTOM_INFO_OUT=out_tap//default
+# command line:
+'afl-fuzz' '-i' 'in_fixed/' '-o' 'out_tap/' '-t' '2000' '-m' 'none' '-x' 'virtio.dict' '-U' '--' 'python3' 'fuzz_router.py' 'vionet_thread_tap' '@@'
