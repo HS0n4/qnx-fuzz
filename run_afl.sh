@@ -3,6 +3,41 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+
+usage() {
+    cat <<EOF
+Usage:
+  $0 <target>
+  $0 -h|--help
+
+Targets:
+  shmem
+  vioblk
+  vionet
+
+Default behavior:
+  Runs the standalone mutational fuzzer through target_cli.py.
+
+Environment variables:
+  FUZZ_ENGINE   standalone | afl      Default: standalone
+  FUZZ_MODE     Target mode override
+  FUZZ_JOBS     Worker count for standalone mode      Default: 4
+
+  AFL_BIN       afl-fuzz path                         Default: afl-fuzz
+  AFL_TIMEOUT   Per-input timeout in ms               Default: 10000
+  AFL_DRIVER    classic | unicornafl                  Default: classic
+
+  PYTHON_BIN    Python interpreter to use
+
+Examples:
+  $0 shmem
+  FUZZ_MODE=vread $0 shmem
+  FUZZ_JOBS=8 $0 vioblk
+  FUZZ_ENGINE=afl $0 vioblk
+  FUZZ_ENGINE=afl AFL_DRIVER=unicornafl $0 vioblk
+EOF
+}
+
 PYTHON_BIN="${PYTHON_BIN:-}"
 if [ -z "$PYTHON_BIN" ] && [ -x "$ROOT/myvenv/bin/python" ]; then
     PYTHON_BIN="$ROOT/myvenv/bin/python"
@@ -12,10 +47,16 @@ if [ -z "$PYTHON_BIN" ]; then
 fi
 
 TARGET="${1:-}"
-if [ -z "$TARGET" ]; then
-    echo "Usage: $0 [shmem|vioblk|vionet]"
-    exit 1
-fi
+case "${TARGET:-}" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
+    "")
+        usage
+        exit 1
+        ;;
+esac
 
 MODE="${FUZZ_MODE:-}"
 ENGINE="${FUZZ_ENGINE:-standalone}"

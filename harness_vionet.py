@@ -540,30 +540,47 @@ class VionetHarness(BaseHarness):
             return self.fn_vread if is_vread else self.fn_vwrite
         return None
 
-    def run(self, data: bytes):
-        """
-        Input format:
-          byte[0]: selector
-            0x00..0x0f  -> vionet_vwrite with cookie=(byte[0] & 0xf)
-            0x10..0x1f  -> vionet_vread  with cookie=(byte[0] & 0xf)
-            0x20        -> vionet_control (byte[1]=ctrl, byte[2:]=arg)
-          byte[1:3]: MMIO offset (uint16, mod 0x200) - for vwrite/vread
-          byte[3]:   access size selector (top 2 bits)
-          byte[4:]:  fuzz data (consumed by vio_write/vio_read mock)
-        """
+    def _prime_call(self, fn_addr: int, registers: dict[int, int], *, stack_bias: int = 0x100):
+        mu = self.mu
+        rsp = self.stack_base + self.stack_size - stack_bias
+        mu.reg_write(UC_X86_REG_RSP, rsp)
+        for reg, value in registers.items():
+            mu.reg_write(reg, value)
+        rsp -= 8
+        mu.mem_write(rsp, struct.pack("<Q", self.sentinel))
+        mu.reg_write(UC_X86_REG_RSP, rsp)
+        mu.reg_write(UC_X86_REG_RIP, fn_addr)
+
+    def _prime_vdev_entry(self, fn_addr: int, cookie: int):
+        self._prime_call(fn_addr, {
+            UC_X86_REG_RDI: self.vdev_addr,
+            UC_X86_REG_RSI: cookie,
+            UC_X86_REG_RDX: self.vopnd_addr,
+            UC_X86_REG_RCX: self.oopnd_addr,
+            UC_X86_REG_R8: self.gcp_addr,
+        })
+
+    def _prime_control_entry(self, ctrl: int, arg_bytes: bytes):
+        mu = self.mu
+        payload = arg_bytes[:self._arg_buf_sz - 1]
+        mu.mem_write(self._arg_buf, payload + b'\x00')
+        self._prime_call(self.fn_control, {
+            UC_X86_REG_RDI: self.vdev_addr,
+            UC_X86_REG_RSI: ctrl & 0xffffffff,
+            UC_X86_REG_RDX: self._arg_buf,
+        })
+
+    def prepare_input(self, data: bytes) -> bool:
         self._restore_snapshot()
 
-        # vionet_control path
         control = ControlInput.decode(data)
         if control is not None:
-            self._call_control(control.ctrl, control.arg)
-            self.run_oracles()
-            return
+            self._prime_control_entry(control.ctrl, control.arg)
+            return True
 
-        # vwrite / vread
         mmio = MmioInput.decode(data)
         if mmio is None:
-            return
+            return False
 
         selector = mmio.selector
         off = mmio.offset % 0x200
@@ -575,11 +592,17 @@ class VionetHarness(BaseHarness):
         self.mu.mem_write(self.oopnd_addr, pack_vopnd(0, size, 0))
 
         cookie = selector & 0xf
-
         fn_addr = self._select_entrypoint(selector)
-        if fn_addr is not None:
-            self._call_fn(fn_addr, cookie)
+        if fn_addr is None:
+            return False
 
+        self._prime_vdev_entry(fn_addr, cookie)
+        return True
+
+    def run(self, data: bytes):
+        if not self.prepare_input(data):
+            return
+        self.mu.emu_start(self.mu.reg_read(UC_X86_REG_RIP), self.sentinel, timeout=5_000_000)
         self.run_oracles()
 
     def _call_control(self, ctrl: int, arg_bytes: bytes):

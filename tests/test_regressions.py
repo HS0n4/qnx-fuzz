@@ -7,7 +7,9 @@ from unittest import mock
 
 from emu_core import CoverageTracker
 from input_schema import ControlInput, MmioInput, PulseInput, ShmemWriteInput
+from harness_shmem import ShmemHarness
 from target_cli import cmd_minimize, execute_input, load_artifact_context, matches_expected
+from target_oracles import is_shmem_vread_oob, shmem_vread_slot_index
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,6 +66,64 @@ class CoverageTrackerTests(unittest.TestCase):
         second = fingerprint()
 
         self.assertEqual(first, second)
+
+
+class ShmemVreadBoundsTests(unittest.TestCase):
+    def test_factory_registers_do_not_index_slots(self):
+        for reg in range(0x00, 0x10):
+            self.assertIsNone(shmem_vread_slot_index(reg))
+            self.assertFalse(is_shmem_vread_oob(reg, slot_count=1))
+
+    def test_first_slot_register_is_in_bounds(self):
+        self.assertEqual(shmem_vread_slot_index(0x10), 0)
+        self.assertFalse(is_shmem_vread_oob(0x10, slot_count=1))
+
+    def test_first_register_past_slot_array_is_oob(self):
+        self.assertTrue(is_shmem_vread_oob(0x11, slot_count=1))
+
+    def test_boundary_tracks_slot_count(self):
+        slot_count = 4
+        self.assertFalse(is_shmem_vread_oob(0x10 + slot_count - 1, slot_count))
+        self.assertTrue(is_shmem_vread_oob(0x10 + slot_count, slot_count))
+
+    def test_zero_slot_count_makes_first_slot_register_oob(self):
+        self.assertTrue(is_shmem_vread_oob(0x10, slot_count=0))
+
+    def test_shmem_vread_cookie_0x10_uses_slot_zero(self):
+        harness = ShmemHarness(mode="vread")
+        harness.setup()
+
+        # selector 0x90 encodes vread cookie 0x10, i.e. slot index 0.
+        # offset 0x04 reads ctrl.idx so we can distinguish which slot object
+        # was used by vdshmem_vread.
+        data = MmioInput(selector=0x90, offset=0x04, size=4, payload=b"\x00").encode()
+        harness.run(data)
+
+        self.assertEqual(harness._last_guest_write_count[0], 1)
+        self.assertEqual(harness._last_guest_write_data[0], b"\x00\x00\x00\x00")
+
+    def test_shmem_vread_cookie_0x11_is_not_blocked_by_slot_count(self):
+        harness = ShmemHarness(mode="vread")
+        harness.setup()
+
+        # slot_count=1 in the harness snapshot, so cookie 0x11 is the first
+        # logical OOB slot index. The call still reaches guest_cpu_write.
+        data = MmioInput(selector=0x91, offset=0x04, size=4, payload=b"\x00").encode()
+        harness.run(data)
+
+        self.assertEqual(harness._last_guest_write_count[0], 1)
+
+    def test_shmem_vread_cookie_0x11_uses_conns_slot_one_object(self):
+        harness = ShmemHarness(mode="vread")
+        harness.setup()
+
+        # The harness seeds conns[1] with a second fake client whose hsp->idx=7,
+        # while logical slot_count remains 1. Returning idx=7 proves the vread
+        # path dereferenced conns[1] rather than rejecting the OOB cookie.
+        data = MmioInput(selector=0x91, offset=0x04, size=4, payload=b"\x00").encode()
+        harness.run(data)
+
+        self.assertEqual(harness._last_guest_write_data[0], b"\x07\x00\x00\x00")
 
 
 class TargetCliTests(unittest.TestCase):

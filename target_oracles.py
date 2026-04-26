@@ -9,6 +9,34 @@ import struct
 from oracle_common import raise_oracle
 
 
+def shmem_vread_slot_index(register: int) -> int | None:
+    """
+    Decode the vdshmem_vread register into a slot-array index.
+
+    Per the reversing notes, registers 0x00..0x0f are handled by the
+    factory/control-page path. Registers 0x10 and above are interpreted as
+    slot-array accesses with index = register - 0x10.
+    """
+    if register <= 0x0F:
+        return None
+    return register - 0x10
+
+
+def is_shmem_vread_oob(register: int, slot_count: int) -> bool:
+    """
+    Return True when a vdshmem_vread register would index past slot_array.
+
+    This models the boundary condition described in the exploit notes without
+    performing the unsafe MMIO read itself.
+    """
+    idx = shmem_vread_slot_index(register)
+    if idx is None:
+        return False
+    if slot_count < 0:
+        raise ValueError("slot_count must be non-negative")
+    return idx >= slot_count
+
+
 class ShmemBug1Oracle:
     name = "shmem_bug1_aslr_leak"
 

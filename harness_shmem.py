@@ -12,6 +12,7 @@ AFL++ integration:
 
 Function addresses (Ghidra base 0x100000, .so mapped at LOAD_BASE):
   vdshmem_vwrite @ LOAD_BASE + 0x2530
+  vdshmem_vread  @ LOAD_BASE + 0x2b40
 """
 
 import os
@@ -39,7 +40,7 @@ from structs_shmem import (
     GUEST_SHM_SIGNATURE, MMIO_BASE_GPA, DATA_BASE_GPA,
     pack_vdev, pack_shmem_state, pack_vopnd, pack_client,
 )
-from input_schema import ControlInput, PulseInput, ShmemWriteInput
+from input_schema import ControlInput, MmioInput, PulseInput, ShmemWriteInput
 from target_oracles import ShmemBug1Oracle
 from emu_core import BaseHarness, FakeHeap, FuzzStream
 from hooks_common import (
@@ -67,6 +68,7 @@ SENTINEL     = 0xdeadc0de0000    # return address -> triggers end of emulation
 
 # Function offsets from LOAD_BASE
 VWRITE_OFF   = 0x2530    # vdshmem_vwrite
+VREAD_OFF    = 0x2b40    # vdshmem_vread
 CONTROL_OFF  = 0x2f30    # vdshmem_control
 PULSE_OFF    = 0x2db0    # vdshmem_pulse
 
@@ -80,9 +82,10 @@ PULSE_OFF    = 0x2db0    # vdshmem_pulse
 PULSE_SIZE   = 0x10
 
 # Input mode selectors for run():
-#   byte[0] = 0x00/0x01/0x02/0x03 -> vwrite (existing, data/factory)
-#   byte[0] = 0x20                 -> vdshmem_control: byte[1]=ctrl, byte[2:]=arg
-#   byte[0] = 0x40                 -> vdshmem_pulse:   byte[1]=code (int8)
+#   byte[0] = 0x00..0x0f -> vwrite (existing, data/factory)
+#   byte[0] = 0x80..0xff -> vread  (cookie=selector & 0x7f, so 0x90 -> cookie 0x10)
+#   byte[0] = 0x20       -> vdshmem_control: byte[1]=ctrl, byte[2:]=arg
+#   byte[0] = 0x40       -> vdshmem_pulse:   byte[1]=code (int8)
 
 PAGE = 0x1000
 STUB_PAGE   = 0x0fff0000
@@ -100,7 +103,7 @@ def _fuzz_read(n: int) -> bytes:
 
 
 def make_hook_dispatch(heap: FakeHeap, stubs: dict[str, int],
-                       on_mmap=None) -> callable:
+                       on_mmap=None, on_guest_write=None) -> callable:
     """
     Returns a unicorn hook function that dispatches on stub address.
     Sets rax (return value) and RIP = [rsp] then rsp += 8 (simulate RET).
@@ -243,6 +246,18 @@ def make_hook_dispatch(heap: FakeHeap, stubs: dict[str, int],
         mu.reg_write(UC_X86_REG_RAX, 0)
     reg(["guest_cpu_read"], _guest_cpu_read)
 
+    # guest_cpu_write - vread returns data to guest through this helper.
+    def _guest_cpu_write(mu, addr):
+        if on_guest_write is not None:
+            src = mu.reg_read(UC_X86_REG_R8)
+            length = mu.reg_read(UC_X86_REG_R9) & 0xffffffff
+            data = b""
+            if src and length:
+                data = bytes(mu.mem_read(src, min(length, 0x40)))
+            on_guest_write(data)
+        mu.reg_write(UC_X86_REG_RAX, 0)
+    reg(["guest_cpu_write"], _guest_cpu_write)
+
     # vdev / PCI / gfdt helpers + all remaining PLT symbols 
     reg_return_zero(reg, [
         "vdev_register_for_system_pulse", "guest_intr_signal",
@@ -250,7 +265,6 @@ def make_hook_dispatch(heap: FakeHeap, stubs: dict[str, int],
         "vpci_ctrl_pci_bars", "vpci_cfg_read", "vdev_register_factory",
         "gfdt_add_vdev", "gfdt_update_prop_string",
         "gfdt_update_reg", "gfdt_update_interrupts",
-        "guest_cpu_write",
         "pthread_mutexattr_init", "pthread_mutexattr_destroy",
         "pthread_mutexattr_setpshared", "pthread_mutexattr_setrobust",
         "pthread_mutex_consistent",
@@ -421,6 +435,7 @@ class ShmemHarness(BaseHarness):
         self.vdev_addr = self.state_addr = self.conns_addr = 0
         self.client_addr = self.vopnd_addr = self.oopnd_addr = self.gcp_addr = 0
         self.fn_vwrite   = LOAD_BASE + VWRITE_OFF
+        self.fn_vread    = LOAD_BASE + VREAD_OFF
         self.fn_control  = LOAD_BASE + CONTROL_OFF
         self.fn_pulse    = LOAD_BASE + PULSE_OFF
         # Reusable arg buffer for control calls (allocated once in setup)
@@ -428,6 +443,8 @@ class ShmemHarness(BaseHarness):
         self._arg_buf_sz  = 256
         # Track last mmap return value for Bug #1 oracle
         self._last_mmap   = [0]   # list wrapper so lambda can mutate it
+        self._last_guest_write_count = [0]
+        self._last_guest_write_data = [b""]
         self.register_oracles(ShmemBug1Oracle())
 
     def setup(self):
@@ -469,6 +486,10 @@ class ShmemHarness(BaseHarness):
         dispatch, hooked = make_hook_dispatch(
             self.heap, stubs,
             on_mmap=lambda ptr: self._last_mmap.__setitem__(0, ptr),
+            on_guest_write=lambda data: (
+                self._last_guest_write_count.__setitem__(0, self._last_guest_write_count[0] + 1),
+                self._last_guest_write_data.__setitem__(0, data)
+            ),
         )
 
         # Fake global data vars that are NOT functions:
@@ -551,9 +572,25 @@ class ShmemHarness(BaseHarness):
         mu.mem_write(client_addr + 0x18, struct.pack("B", 0))   # is_first
         mu.mem_write(client_addr + 0x19, struct.pack("B", 1))   # is_active
 
+        # Second fake client/hsp used to prove cookie-based OOB slot access:
+        # slot_count stays 1, but conns[1] contains a distinct valid entry.
+        shmem_hdr2_addr = heap.alloc(SHMEM_HDR_SIZE)
+        mu.mem_write(shmem_hdr2_addr + 0x408, struct.pack("<I", 0x2))
+        mu.mem_write(shmem_hdr2_addr + 0x10, struct.pack("<i", 7331))
+
+        hsc_block2 = heap.alloc(HSP_SIZE + CLIENT_SIZE)
+        hsp2_addr = hsc_block2
+        client2_addr = hsc_block2 + HSP_SIZE
+        mu.mem_write(hsp2_addr + 0x00, struct.pack("<Q", shmem_hdr2_addr))
+        mu.mem_write(hsp2_addr + 0x08, struct.pack("<I", 7))
+        mu.mem_write(client2_addr + 0x10, struct.pack("<Q", DATA_BASE_GPA))
+        mu.mem_write(client2_addr + 0x18, struct.pack("B", 0))
+        mu.mem_write(client2_addr + 0x19, struct.pack("B", 1))
+
         # conns array: slot 0 -> client_connection* (= hsp_addr + HSP_SIZE)
         self.conns_addr = heap.alloc(8 * 4)
         mu.mem_write(self.conns_addr, struct.pack("<Q", client_addr))
+        mu.mem_write(self.conns_addr + 8, struct.pack("<Q", client2_addr))
 
         #  shmem_state (factory page registers) 
         self.state_addr = heap.alloc(STATE_SIZE_BYTES)
@@ -586,10 +623,22 @@ class ShmemHarness(BaseHarness):
         """Restore writable state to its post-setup values."""
         self.restore_snapshot()
         self._last_mmap[0] = 0
+        self._last_guest_write_count[0] = 0
+        self._last_guest_write_data[0] = b""
 
     def _call_vwrite(self, cookie: int):
         self.call_vdev_entry(
             self.fn_vwrite,
+            self.vdev_addr,
+            cookie,
+            self.vopnd_addr,
+            self.oopnd_addr,
+            self.gcp_addr,
+        )
+
+    def _call_vread(self, cookie: int):
+        self.call_vdev_entry(
+            self.fn_vread,
             self.vdev_addr,
             cookie,
             self.vopnd_addr,
@@ -659,36 +708,94 @@ class ShmemHarness(BaseHarness):
 
         self.call_two_arg_entry(self.fn_pulse, self.vdev_addr, pulse_buf)
 
-    def run(self, data: bytes):
+    def _prime_call(self, fn_addr: int, registers: dict[int, int], *, stack_bias: int = 0x100):
+        mu = self.mu
+        rsp = self.stack_base + self.stack_size - stack_bias
+        mu.reg_write(UC_X86_REG_RSP, rsp)
+        for reg, value in registers.items():
+            mu.reg_write(reg, value)
+        rsp -= 8
+        mu.mem_write(rsp, struct.pack("<Q", self.sentinel))
+        mu.reg_write(UC_X86_REG_RSP, rsp)
+        mu.reg_write(UC_X86_REG_RIP, fn_addr)
+
+    def _prime_vdev_entry(self, fn_addr: int, cookie: int):
+        self._prime_call(fn_addr, {
+            UC_X86_REG_RDI: self.vdev_addr,
+            UC_X86_REG_RSI: cookie,
+            UC_X86_REG_RDX: self.vopnd_addr,
+            UC_X86_REG_RCX: self.oopnd_addr,
+            UC_X86_REG_R8: self.gcp_addr,
+        })
+
+    def _prime_control_entry(self, ctrl: int, arg_bytes: bytes):
+        mu = self.mu
+        payload = arg_bytes[:self._arg_buf_sz - 1]
+        mu.mem_write(self._arg_buf, payload + b'\x00')
+        self._prime_call(self.fn_control, {
+            UC_X86_REG_RDI: self.vdev_addr,
+            UC_X86_REG_RSI: ctrl & 0xffffffff,
+            UC_X86_REG_RDX: self._arg_buf,
+        })
+
+    def _prime_two_arg_entry(self, fn_addr: int, arg0: int, arg1: int):
+        self._prime_call(fn_addr, {
+            UC_X86_REG_RDI: arg0,
+            UC_X86_REG_RSI: arg1,
+        })
+
+    def prepare_input(self, data: bytes) -> bool:
         self._restore_snapshot()
 
-        # vdshmem_control path 
         control = ControlInput.decode(data)
         if control is not None:
-            self._call_control(control.ctrl, control.arg)
-            return
+            self._prime_control_entry(control.ctrl, control.arg)
+            return True
 
-        # vdshmem_pulse path 
         pulse = PulseInput.decode(data)
         if pulse is not None:
-            self._call_pulse(pulse.code)
-            return
+            mu = self.mu
+            pulse_buf = self.heap.alloc(PULSE_SIZE)
+            pulse_data = bytearray(PULSE_SIZE)
+            code = pulse.code
+            struct.pack_into("<b", pulse_data, 0x04, code if code >= -128 else -128)
+            mu.mem_write(pulse_buf, bytes(pulse_data))
+            self._prime_two_arg_entry(self.fn_pulse, self.vdev_addr, pulse_buf)
+            return True
 
-        # vdshmem_vwrite path (existing) 
+        mmio = MmioInput.decode(data)
+        if mmio is not None and mmio.selector >= 0x80:
+            off = mmio.offset
+            size = mmio.size
+            set_fuzz_data(mmio.payload)
+            self.mu.mem_write(self.vopnd_addr, pack_vopnd(DATA_BASE_GPA + off, size, 0))
+            self.mu.mem_write(self.oopnd_addr, pack_vopnd(0, size, 0))
+            self._prime_vdev_entry(self.fn_vread, mmio.selector & 0x7F)
+            return True
+
         parsed = ShmemWriteInput.decode(data)
         if parsed is None:
-            return
+            return False
+
         selector = parsed.selector
         if self.mode == "factory" or (self.mode == "full" and selector & 1):
             self._last_mmap[0] = 0
             if self._setup_factory_write(data[1:]):
-                self._call_vwrite(COOKIE_FACTORY)
-                self.run_oracles()
+                self._prime_vdev_entry(self.fn_vwrite, COOKIE_FACTORY)
+                return True
         if self.mode == "data" or (self.mode == "full" and not (selector & 1)):
             if self._setup_data_write(data[1:]):
                 slot = (selector >> 1) & 0x3
-                self._call_vwrite(COOKIE_DATA_BASE + slot)
-                self.run_oracles()
+                self._prime_vdev_entry(self.fn_vwrite, COOKIE_DATA_BASE + slot)
+                return True
+
+        return False
+
+    def run(self, data: bytes):
+        if not self.prepare_input(data):
+            return
+        self.mu.emu_start(self.mu.reg_read(UC_X86_REG_RIP), self.sentinel, timeout=5_000_000)
+        self.run_oracles()
 
 
 # Entry point 
@@ -696,7 +803,7 @@ class ShmemHarness(BaseHarness):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("input", nargs="?", default=None)
-    parser.add_argument("--mode", choices=["factory", "data", "full"], default="full")
+    parser.add_argument("--mode", choices=["factory", "data", "vread", "full"], default="full")
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
 

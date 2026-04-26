@@ -211,10 +211,10 @@ def cmd_afl_run(args) -> int:
     use_unicornafl = args.driver == "unicornafl"
 
     if use_unicornafl:
-        if spec.name != "vioblk":
-            print("unicornafl driver is only wired for vioblk right now", file=sys.stderr)
+        harness_script = ROOT / f"harness_{spec.name}_unicornafl.py"
+        if not harness_script.is_file():
+            print(f"unicornafl driver not available for {spec.name}", file=sys.stderr)
             return 1
-        harness_script = ROOT / "harness_vioblk_unicornafl.py"
 
     if not corpus_dir.is_dir() or not any(corpus_dir.iterdir()):
         print(f"[!] Corpus empty for {spec.name}. Generating seeds...")
