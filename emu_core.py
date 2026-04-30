@@ -275,6 +275,8 @@ class BaseHarness:
     def restore_snapshot(self):
         self._snapshot.restore(self.mu, self.heap)
         self.coverage.reset()
+        # zero the stack to prevent stale values leaking between persistent rounds
+        self.mu.mem_write(self.stack_base, b"\x00" * self.stack_size)
 
     def save_snapshot(self):
         self.capture_snapshot()

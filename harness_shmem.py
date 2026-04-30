@@ -625,6 +625,8 @@ class ShmemHarness(BaseHarness):
         self._last_mmap[0] = 0
         self._last_guest_write_count[0] = 0
         self._last_guest_write_data[0] = b""
+        # reset fuzz stream so control/pulse paths get deterministic hook behavior
+        set_fuzz_data(b"")
 
     def _call_vwrite(self, cookie: int):
         self.call_vdev_entry(
