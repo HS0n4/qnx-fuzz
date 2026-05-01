@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 echo "=== Unicorn Fuzz Setup ==="
 
 echo "[1] Installing Python packages..."
-pip install unicorn pyelftools capstone keystone-engine
+pip install unicorn pyelftools capstone keystone-engine unicornafl setuptools
 
 if ! command -v afl-fuzz >/dev/null 2>&1; then
     echo "[2] AFL++ not found."

@@ -16,6 +16,7 @@ Function addresses (Ghidra base 0x100000, .so mapped at LOAD_BASE):
 """
 
 import os
+from pathlib import Path
 import sys
 import struct
 import logging
@@ -56,7 +57,7 @@ log = logging.getLogger("harness")
 
 # Config 
 BINARY   = os.environ.get("VDEV_SHMEM_SO",
-           "/home/hson/work/QNX/rev_files/vdev-shmem.so.sym")
+           str(Path(__file__).parent / "bin_files" / "vdev-shmem.so.sym"))
 
 # Memory layout
 LOAD_BASE    = 0x00100000        # map .so here (matches Ghidra base exactly)

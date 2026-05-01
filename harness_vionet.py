@@ -22,6 +22,7 @@ AFL++ integration:
 """
 
 import os
+from pathlib import Path
 import sys
 import struct
 import logging
@@ -61,7 +62,7 @@ log = logging.getLogger("harness_vionet")
 
 # Config
 BINARY = os.environ.get("VDEV_VIONET_SO",
-         "/home/hson/work/QNX/rev_files/vdev-virtio-net.so.sym")
+         str(Path(__file__).parent / "bin_files" / "vdev-virtio-net.so.sym"))
 
 # Memory layout
 LOAD_BASE    = 0x00100000
