@@ -1,0 +1,12 @@
+[project]
+name = "qnx-fuzz"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "unicorn>=2.0.1",
+    "unicornafl>=2.1.0",
+    "pyelftools",
+    "capstone",
+    "keystone-engine",
+    "setuptools",
+]

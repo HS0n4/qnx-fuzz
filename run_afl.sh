@@ -39,11 +39,14 @@ EOF
 }
 
 PYTHON_BIN="${PYTHON_BIN:-}"
-if [ -z "$PYTHON_BIN" ] && [ -x "$ROOT/myvenv/bin/python" ]; then
-    PYTHON_BIN="$ROOT/myvenv/bin/python"
-fi
 if [ -z "$PYTHON_BIN" ]; then
-    PYTHON_BIN="python3"
+    if command -v uv >/dev/null 2>&1; then
+        PYTHON_BIN="uv run python"
+    elif [ -x "$ROOT/myvenv/bin/python" ]; then
+        PYTHON_BIN="$ROOT/myvenv/bin/python"
+    else
+        PYTHON_BIN="python3"
+    fi
 fi
 
 TARGET="${1:-}"

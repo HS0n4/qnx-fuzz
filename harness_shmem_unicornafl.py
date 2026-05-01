@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
 """
 harness_shmem_unicornafl.py - UnicornAFL persistent harness for shmem.
 """
