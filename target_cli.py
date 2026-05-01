@@ -243,6 +243,7 @@ def cmd_afl_run(args) -> int:
         "--",
         sys.executable,
         str(harness_script),
+        "@@",
         "--mode",
         mode,
     ])

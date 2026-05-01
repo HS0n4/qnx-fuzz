@@ -280,6 +280,7 @@ class VioblkHarness(BaseHarness):
         self.fn_control = LOAD_BASE + VIOBLK_CONTROL_OFF
         self._arg_buf = 0
         self._arg_buf_sz = 256
+        self._afl_mode = False
         self.register_oracles(VioblkIntegrityOracle())
 
     def setup(self):
@@ -346,6 +347,10 @@ class VioblkHarness(BaseHarness):
             rip = mu.reg_read(UC_X86_REG_RIP)
             log.warning("CRASH mem type=%d addr=0x%x rip=0x%x", access, addr, rip)
             log.warning("last PCs: %s", [hex(p) for p in self._last_pcs[-15:]])
+            if self._afl_mode:
+                mu.reg_write(UC_X86_REG_RIP, self.sentinel)
+                mu.emu_stop()
+                return True
             raise Exception(f"CRASH: invalid mem access type={access} addr=0x{addr:x}")
         mu.hook_add(UC_HOOK_MEM_READ_UNMAPPED | UC_HOOK_MEM_WRITE_UNMAPPED |
                     UC_HOOK_MEM_FETCH_UNMAPPED, _mem_err)

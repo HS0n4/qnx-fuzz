@@ -1,6 +1,9 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env python3
 """
-harness_shmem_unicornafl.py - UnicornAFL persistent harness for shmem.
+harness_shmem_unicornafl.py - AFL++ harness for shmem via file-based input.
+
+Uses unicornafl's uc_afl_fuzz with @@-based input.
+Falls back to standalone mode when not running under AFL++.
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ import sys
 
 import unicornafl
 from unicorn import UC_ERR_OK
+from unicorn.x86_const import UC_X86_REG_RIP
 
 from oracle_common import OracleFinding
 from harness_shmem import ShmemHarness
@@ -31,30 +35,25 @@ def place_input_callback(uc, input_bytes, persistent_round, state: ShmemAflState
     state.last_exception = None
     try:
         state.last_input_accepted = state.harness.prepare_input(bytes(input_bytes))
-        return state.last_input_accepted
     except Exception as exc:
         state.last_exception = exc
         state.last_input_accepted = False
-        return False
+    return True
 
 
 def validate_crash_callback(uc, unicorn_result, input_bytes, persistent_round, state: ShmemAflState):
-    if state.last_exception is not None:
-        return not isinstance(state.last_exception, OracleFinding)
     if not state.last_input_accepted:
         return False
+    if state.last_exception is not None:
+        is_oracle = isinstance(state.last_exception, OracleFinding)
+        return not is_oracle
     try:
         state.harness.run_oracles()
-        state.last_exception = None
-    except OracleFinding as exc:
-        state.last_exception = exc
+    except OracleFinding:
         return False
-    except Exception as exc:
-        state.last_exception = exc
+    except Exception:
         return True
-    if state.last_exception is None:
-        return unicorn_result != UC_ERR_OK
-    return not isinstance(state.last_exception, OracleFinding)
+    return False
 
 
 def main():
@@ -71,7 +70,7 @@ def main():
     harness = ShmemHarness(mode=args.mode)
     harness.setup()
 
-    if args.input or "__AFL_SHM_ID" not in os.environ:
+    if "__AFL_SHM_ID" not in os.environ:
         if args.input:
             with open(args.input, "rb") as f:
                 data = f.read()
@@ -84,11 +83,13 @@ def main():
             print(f"[CRASH] {exc}", file=sys.stderr)
             return 1
 
+    harness._afl_mode = True
     state = ShmemAflState(harness)
+    input_file = args.input if args.input else os.environ.get("AFL_INPUT_FILE")
     try:
         unicornafl.uc_afl_fuzz(
             harness.mu,
-            None,
+            input_file,
             place_input_callback,
             [harness.sentinel],
             validate_crash_callback=validate_crash_callback,

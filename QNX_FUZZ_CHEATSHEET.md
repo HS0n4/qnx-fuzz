@@ -1,10 +1,151 @@
 # QNX Fuzz Cheatsheet
 
-## Setup
+## Setup (local)
 
 ```bash
 cd /home/hson/work/QNX/exploit_research/qnx-fuzz
 ./setup.sh
+```
+
+## VPS Setup (from scratch)
+
+### 1. Sync files from local
+
+```bash
+# On local machine
+rsync -avz --exclude='.venv' --exclude='myvenv' --exclude='findings' --exclude='__pycache__' \
+  exploit_research/qnx-fuzz/ user@VPS:~/work/qnx-fuzz/
+```
+
+### 2. Install system deps
+
+```bash
+# On VPS
+sudo apt update && sudo apt install -y build-essential python3 python3-pip git
+```
+
+### 3. Build AFL++ from source
+
+```bash
+git clone https://github.com/AFLplusplus/AFLplusplus
+cd AFLplusplus
+make -j$(nproc)
+sudo make install
+cd ..
+```
+
+### 4. Create venv + install Python deps
+
+```bash
+cd ~/work/qnx-fuzz
+python3 -m venv .venv
+.venv/bin/pip install unicorn unicornafl pyelftools capstone keystone-engine setuptools
+```
+
+### 5. Replace pip unicornafl with AFLplusplus source build
+
+pip unicornafl (v2.1.0) is broken on Python 3.12+ (`pkg_resources` / `distutils` removed).
+The AFLplusplus repo contains a Rust/PyO3 rewrite that works.
+
+```bash
+# Build unicornafl from AFLplusplus source
+cd ~/AFLplusplus/unicorn_mode/unicornafl
+pip install maturin
+maturin build --release
+pip install target/wheels/unicornafl-*.whl --force-reinstall
+```
+
+Or copy pre-built files if available:
+
+```bash
+cp AFLplusplus/unicorn_mode/unicornafl/python/unicornafl/__init__.py \
+   .venv/lib/python3.*/site-packages/unicornafl/__init__.py
+cp AFLplusplus/unicorn_mode/unicornafl/python/unicornafl/unicornafl.abi3.so \
+   .venv/lib/python3.*/site-packages/unicornafl/
+```
+
+If still using pip unicornafl, patch it:
+
+```bash
+.venv/bin/python -c "
+import pathlib
+p = list(pathlib.Path('.venv').glob('lib/python*/site-packages/unicornafl/unicornafl.py'))[0]
+lines = p.read_text().splitlines(keepends=True)
+out = []
+for line in lines:
+    if 'import pkg_resources' in line or 'import distutils' in line: continue
+    if 'pkg_resources.resource_filename' in line: out.append('_path_list = [\n'); continue
+    if 'distutils.sysconfig' in line: continue
+    out.append(line)
+p.write_text(''.join(out))
+print('OK')
+"
+```
+
+### 6. Verify
+
+```bash
+# REQUIRED: set LD_LIBRARY_PATH so libunicornafl can find libunicorn.so.2
+export LD_LIBRARY_PATH="$PWD/.venv/lib/python3.*/site-packages/unicorn/lib:$LD_LIBRARY_PATH"
+# Use the actual Python version path, e.g.:
+export LD_LIBRARY_PATH="$PWD/.venv/lib/python3.12/site-packages/unicorn/lib:$LD_LIBRARY_PATH"
+
+.venv/bin/python -c "import unicornafl; print('OK')"
+```
+
+### 7. Fix core_pattern (avoids AFL++ warning)
+
+```bash
+echo core | sudo tee /proc/sys/kernel/core_pattern
+```
+
+### 8. Generate corpus + remove bug seeds
+
+```bash
+.venv/bin/python target_cli.py generate-corpora
+rm -f corpus_shmem/bug1_* corpus_shmem/bug2_* corpus_shmem/bug3_*
+```
+
+### 9. Run AFL++ unicornafl (coverage-guided)
+
+```bash
+export LD_LIBRARY_PATH="$PWD/.venv/lib/python3.12/site-packages/unicorn/lib:$LD_LIBRARY_PATH"
+
+# Single target, 5 minutes
+AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 AFL_SKIP_CPUFREQ=1 AFL_SKIP_BIN_CHECK=1 \
+  timeout 300 afl-fuzz -U -i corpus_shmem -o findings/shmem -t 10000 \
+  -- .venv/bin/python harness_shmem_unicornafl.py @@ --mode full
+
+# All 3 targets, 24h, in tmux
+tmux new-session -d -s shmem  "cd ~/work/qnx-fuzz && export LD_LIBRARY_PATH=\$PWD/.venv/lib/python3.12/site-packages/unicorn/lib:\$LD_LIBRARY_PATH && AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 AFL_SKIP_CPUFREQ=1 AFL_SKIP_BIN_CHECK=1 timeout 86400 afl-fuzz -U -i corpus_shmem -o findings/shmem -t 10000 -- .venv/bin/python harness_shmem_unicornafl.py @@ --mode full; exec bash"
+
+tmux new-session -d -s vioblk "cd ~/work/qnx-fuzz && export LD_LIBRARY_PATH=\$PWD/.venv/lib/python3.12/site-packages/unicorn/lib:\$LD_LIBRARY_PATH && AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 AFL_SKIP_CPUFREQ=1 AFL_SKIP_BIN_CHECK=1 timeout 86400 afl-fuzz -U -i corpus_vioblk -o findings/vioblk -t 10000 -- .venv/bin/python harness_vioblk_unicornafl.py @@ --mode full; exec bash"
+
+tmux new-session -d -s vionet "cd ~/work/qnx-fuzz && export LD_LIBRARY_PATH=\$PWD/.venv/lib/python3.12/site-packages/unicorn/lib:\$LD_LIBRARY_PATH && AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 AFL_SKIP_CPUFREQ=1 AFL_SKIP_BIN_CHECK=1 timeout 86400 afl-fuzz -U -i corpus_vionet -o findings/vionet -t 10000 -- .venv/bin/python harness_vionet_unicornafl.py @@ --mode full; exec bash"
+```
+
+### 10. Monitor + collect results
+
+```bash
+# Check status
+tmux ls
+tmux attach -t shmem   # Ctrl+B D to detach
+
+# AFL overview
+afl-whatsup findings/
+
+# After completion: get stats
+cat findings/shmem/default/fuzzer_stats
+cat findings/vioblk/default/fuzzer_stats
+cat findings/vionet/default/fuzzer_stats
+
+# Coverage over time (for thesis plots)
+cat findings/shmem/default/plot_data
+cat findings/vioblk/default/plot_data
+cat findings/vionet/default/plot_data
+
+# Check crashes
+ls findings/*/default/crashes/
 ```
 
 ## Verify / Inspect
@@ -83,7 +224,7 @@ FUZZ_JOBS=8 ./run_afl.sh shmem
 
 ## AFL++
 
-### Classic AFL
+### Classic AFL (no coverage feedback)
 
 ```bash
 FUZZ_ENGINE=afl ./run_afl.sh shmem
@@ -91,12 +232,22 @@ FUZZ_ENGINE=afl ./run_afl.sh vioblk
 FUZZ_ENGINE=afl ./run_afl.sh vionet
 ```
 
-### UnicornAFL
+### UnicornAFL (coverage-guided, all targets)
 
-Only wired for `vioblk`:
+Requires `LD_LIBRARY_PATH` set first (see VPS Setup step 6).
 
 ```bash
+export LD_LIBRARY_PATH="$PWD/.venv/lib/python3.12/site-packages/unicorn/lib:$LD_LIBRARY_PATH"
+
+# Via afl-fuzz directly
+AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 AFL_SKIP_CPUFREQ=1 AFL_SKIP_BIN_CHECK=1 \
+  afl-fuzz -U -i corpus_shmem -o findings/shmem -t 10000 \
+  -- .venv/bin/python harness_shmem_unicornafl.py @@ --mode full
+
+# Via run_afl.sh
+FUZZ_ENGINE=afl AFL_DRIVER=unicornafl ./run_afl.sh shmem
 FUZZ_ENGINE=afl AFL_DRIVER=unicornafl ./run_afl.sh vioblk
+FUZZ_ENGINE=afl AFL_DRIVER=unicornafl ./run_afl.sh vionet
 ```
 
 Optional knobs:
@@ -104,7 +255,19 @@ Optional knobs:
 ```bash
 AFL_BIN=afl-fuzz
 AFL_TIMEOUT=10000
+AFL_PERSISTENT_ITERS=100   # iterations per fork (default 100)
 ```
+
+### Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| `pkg_resources` / `distutils` import error | Use unicornafl from AFLplusplus source, or patch (see step 5) |
+| `libunicorn.so.2 => not found` | `export LD_LIBRARY_PATH=.venv/lib/python3.*/site-packages/unicorn/lib` |
+| Fork server handshake failed | Check `AFL_DEBUG=1` output; likely missing LD_LIBRARY_PATH |
+| All seeds crash in dry run | Remove `bug1_*`, `bug2_*`, `bug3_*` from corpus; check `_afl_mode` is set |
+| Stability < 100% | Ensure `_mem_err` uses `emu_stop()` not `mem_map()` in AFL mode |
+| `core_pattern` error | `echo core \| sudo tee /proc/sys/kernel/core_pattern` |
 
 ## Target Modes
 
@@ -194,13 +357,13 @@ Artifacts:
 Run regression tests:
 
 ```bash
-./myvenv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
 Run one test class:
 
 ```bash
-./myvenv/bin/python -m unittest tests.test_regressions.ShmemVreadBoundsTests -v
+.venv/bin/python -m unittest tests.test_regressions.ShmemVreadBoundsTests -v
 ```
 
 ## Practical Guidance
@@ -226,5 +389,8 @@ Run one test class:
 - [harness_shmem.py](./harness_shmem.py): `shmem` model
 - [harness_vioblk.py](./harness_vioblk.py): `vioblk` model
 - [harness_vionet.py](./harness_vionet.py): `vionet` model
+- [harness_shmem_unicornafl.py](./harness_shmem_unicornafl.py): AFL++ unicornafl harness for shmem
+- [harness_vioblk_unicornafl.py](./harness_vioblk_unicornafl.py): AFL++ unicornafl harness for vioblk
+- [harness_vionet_unicornafl.py](./harness_vionet_unicornafl.py): AFL++ unicornafl harness for vionet
 - [target_oracles.py](./target_oracles.py): oracle logic
 - [QNX_FUZZ_ARCHITECTURE.md](./QNX_FUZZ_ARCHITECTURE.md): full architecture doc

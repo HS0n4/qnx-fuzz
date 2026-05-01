@@ -446,6 +446,7 @@ class ShmemHarness(BaseHarness):
         self._last_mmap   = [0]   # list wrapper so lambda can mutate it
         self._last_guest_write_count = [0]
         self._last_guest_write_data = [b""]
+        self._afl_mode = False
         self.register_oracles(ShmemBug1Oracle())
 
     def setup(self):
@@ -514,7 +515,6 @@ class ShmemHarness(BaseHarness):
             rdi = mu.reg_read(UC_X86_REG_RDI)
             rsi = mu.reg_read(UC_X86_REG_RSI)
             r12 = mu.reg_read(UC_X86_REG_R12)
-            # Read key globals for diagnosis
             try:
                 qvm2hsp = struct.unpack("<I", bytes(mu.mem_read(0x3060d0, 4)))[0]
             except Exception:
@@ -522,6 +522,10 @@ class ShmemHarness(BaseHarness):
             log.warning("CRASH mem type=%d addr=0x%x rip=0x%x rdi=0x%x rsi=0x%x r12=0x%x qvm2hsp=0x%x",
                         access, addr, rip, rdi, rsi, r12, qvm2hsp)
             log.warning("last PCs: %s", [hex(p) for p in self._last_pcs[-15:]])
+            if self._afl_mode:
+                mu.reg_write(UC_X86_REG_RIP, self.sentinel)
+                mu.emu_stop()
+                return True
             raise Exception(f"CRASH: invalid mem access type={access} addr=0x{addr:x}")
         mu.hook_add(UC_HOOK_MEM_READ_UNMAPPED | UC_HOOK_MEM_WRITE_UNMAPPED |
                     UC_HOOK_MEM_FETCH_UNMAPPED, _mem_err)
