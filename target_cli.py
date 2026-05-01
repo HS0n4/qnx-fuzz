@@ -246,8 +246,6 @@ def cmd_afl_run(args) -> int:
         "--mode",
         mode,
     ])
-    if not use_unicornafl:
-        cmd.insert(-2, "@@")
 
     print("=== AFL++ Unicorn Coverage Run ===")
     print(f"  Target   : {spec.name}")

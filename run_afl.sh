@@ -40,8 +40,8 @@ EOF
 
 PYTHON_BIN="${PYTHON_BIN:-}"
 if [ -z "$PYTHON_BIN" ]; then
-    if command -v uv >/dev/null 2>&1; then
-        PYTHON_BIN="uv run python"
+    if [ -x "$ROOT/.venv/bin/python" ]; then
+        PYTHON_BIN="$ROOT/.venv/bin/python"
     elif [ -x "$ROOT/myvenv/bin/python" ]; then
         PYTHON_BIN="$ROOT/myvenv/bin/python"
     else
