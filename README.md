@@ -179,7 +179,6 @@ According to [TEST_REPORT.md](./TEST_REPORT.md), the current framework status is
 
 ## Disclosure Status
 
-Any vulnerability findings derived from this project should be handled through a coordinated disclosure process. Public proof-of-concept material may be withheld depending on vendor review and remediation status.
 
 ## License
 
